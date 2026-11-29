@@ -84,9 +84,9 @@ function preSendCheck_(ss, settings) {
     }
     const unknown = [];
     [subject, body].forEach(text => {
-      const vars = String(text).match(/\$\{\"[^\"]+\"\}/g) || [];
-      vars.forEach(v => {
-        if (!columnKeys[normalizeHeader_(v)] && unknown.indexOf(v) == -1) unknown.push(v);
+      // {{Field}} and ${"Field"} (v10)
+      findPlaceholders_(text).forEach(p => {
+        if (!columnKeys[p.key] && unknown.indexOf(p.token) == -1) unknown.push(p.token);
       });
     });
     if (unknown.length > 0) {

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <!-- Toast UI Editor 3.2.2 (MIT): rich-text editing that saves Markdown -->
+    <link rel="stylesheet" href="https://uicdn.toast.com/editor/3.2.2/toastui-editor.min.css">
+    <script src="https://uicdn.toast.com/editor/3.2.2/toastui-editor-all.min.js"></script>
+    <style>
+      /* Same compact look as the preview dialog */
+      :root {
+        --ink: #202124; --muted: #5f6368; --line: #dadce0; --bg-soft: #f1f3f4;
+        --blue: #1a73e8; --red: #c5221f; --green: #188038;
+        --field: #e8eaed; --field-img: #e8f0fe;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 0 2px; color: var(--ink); background: #fff; font: 13px/1.4 Roboto, Arial, sans-serif; }
+      .bar { display: flex; gap: 8px; align-items: center; padding: 4px 0 8px; }
+      select, input[type=text] {
+        height: 30px; font: inherit; font-size: 14px; color: var(--ink);
+        padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff;
+      }
+      #subject { flex: 1; }
+      button {
+        height: 30px; padding: 0 14px; font: inherit; color: var(--ink);
+        border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer;
+      }
+      button:hover:not(:disabled) { background: var(--bg-soft); }
+      button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+      button.primary:hover:not(:disabled) { background: #1765cc; }
+      button:disabled { opacity: 0.45; cursor: default; }
+      :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+      .main { display: flex; gap: 8px; }
+      #editor { flex: 1; min-width: 0; }
+      .fields { width: 200px; height: 560px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
+      .fields .hint { padding: 6px 8px; color: var(--muted); border-bottom: 1px solid var(--line); }
+      .field {
+        display: flex; justify-content: space-between; width: 100%; height: auto; padding: 5px 8px;
+        border: 0; border-radius: 0; text-align: left; background: #fff;
+      }
+      .field .kind { color: var(--muted); font-size: 12px; }
+
+      #status { min-height: 24px; padding: 4px 0; color: var(--muted); }
+      #status.error { color: var(--red); }
+      #status.ok { color: var(--green); }
+      #confirmBar { display: none; padding: 4px 0; color: var(--ink); }
+      #confirmBar button { height: 26px; margin-left: 6px; }
+
+      /* Merge fields in the editor look like mail merge fields: «Name» on grey */
+      .mm-chip {
+        display: inline-block; padding: 0 3px; border-radius: 2px; background: var(--field);
+        color: var(--ink); cursor: pointer; user-select: none; white-space: nowrap;
+      }
+      .mm-chip.image { background: var(--field-img); }
+      .mm-chip .x { display: none; margin-left: 4px; color: var(--red); }
+      .mm-chip.armed { box-shadow: 0 0 0 1px var(--blue); }
+      .mm-chip.armed .x { display: inline; }
+
+      /* Quieter editor chrome */
+      .toastui-editor-defaultUI { border-color: var(--line); border-radius: 4px; }
+      .toastui-editor-defaultUI-toolbar { background: #fff; border-bottom-color: var(--line); }
+      .toastui-editor-contents { font-family: Arial, sans-serif; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <select id="templateSelect" title="Template"></select>
+      <input type="text" id="subject" placeholder="Subject">
+      <button id="previewBtn">Preview</button>
+      <button id="saveBtn" class="primary" disabled>Save</button>
+    </div>
+    <div class="main">
+      <div id="editor"></div>
+      <div class="fields">
+        <div class="hint">Click to insert</div>
+        <div id="fieldList"></div>
+      </div>
+    </div>
+    <div id="confirmBar">
+      This template has unsaved changes.
+      <button id="discardBtn">Discard changes</button>
+      <button id="stayBtn">Stay</button>
+    </div>
+    <div id="status"></div>
+
+    <script>
+      const PLACEHOLDER_RULE = /\{\{\s*[^{}]+?\s*\}\}/;          // widget rule (no g flag)
+      const PLACEHOLDER_ALL = /\{\{\s*([^{}]+?)\s*\}\}/g;
+      const LEGACY_ALL = /\$\{"([^"]+)"\}/g;
+      const IMAGE_FIELD = /^(img\s*link|img\s*file|qr\s*data)/i;
+
+      const state = { current: null, dirty: false, loading: false, lastFocus: "body", pendingSwitch: null };
+      let editor = null;
+
+      const $ = (id) => document.getElementById(id);
+      function setStatus(text, cls) { $("status").textContent = text || ""; $("status").className = cls || ""; }
+      function setDirty(d) { state.dirty = d; $("saveBtn").disabled = !d; }
+
+      // Editor Markdown without Toast UI's internal widget syntax ($$widget0 {{Field}}$$)
+      function cleanMarkdown(md) { return md.replace(/\$\$widget\d+ ([\s\S]*?)\$\$/g, "$1"); }
+      function toNewSyntax(text) { return String(text).replace(LEGACY_ALL, "{{$1}}"); }
+
+      function chipFor(text) {
+        const name = text.replace(/^\{\{\s*|\s*\}\}$/g, "");
+        const chip = document.createElement("span");
+        chip.className = "mm-chip" + (IMAGE_FIELD.test(name) ? " image" : "");
+        chip.setAttribute("contenteditable", "false");
+        chip.textContent = "«" + name + "»";
+        const x = document.createElement("span");
+        x.className = "x";
+        x.textContent = "✕";
+        x.title = "Remove";
+        chip.appendChild(x);
+        chip.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (ev.target === x) {
+            removeChip(chip);
+          } else {
+            document.querySelectorAll(".mm-chip.armed").forEach(c => { if (c !== chip) c.classList.remove("armed"); });
+            chip.classList.toggle("armed");
+          }
+        });
+        return chip;
+      }
+
+      // Remove the n-th placeholder (the chip's position among all chips)
+      function removeChip(chip) {
+        const chips = Array.from(editor.getRootElement().querySelectorAll(".mm-chip"));
+        const index = chips.indexOf(chip);
+        if (index < 0) return;
+        let md = cleanMarkdown(editor.getMarkdown());
+        let n = -1;
+        md = md.replace(PLACEHOLDER_ALL, (m) => (++n === index ? "" : m));
+        editor.setMarkdown(md, false);
+        setDirty(true);
+      }
+
+      function insertField(label) {
+        const token = "{{" + label + "}}";
+        if (state.lastFocus === "subject") {
+          const input = $("subject");
+          const start = input.selectionStart ?? input.value.length;
+          const end = input.selectionEnd ?? start;
+          input.value = input.value.slice(0, start) + token + input.value.slice(end);
+          input.focus();
+          input.setSelectionRange(start + token.length, start + token.length);
+        } else {
+          const [from, to] = editor.getSelection();
+          editor.replaceWithWidget(from, to, token);
+          editor.focus();
+        }
+        setDirty(true);
+      }
+
+      function loadTemplate(name) {
+        setStatus("Loading " + name + "…");
+        google.script.run
+          .withSuccessHandler((t) => {
+            state.loading = true;
+            state.current = t.name;
+            $("templateSelect").value = t.name;
+            $("subject").value = toNewSyntax(t.subject);
+            editor.setMarkdown(toNewSyntax(t.body), false);
+            state.loading = false;
+            setDirty(false);
+            const legacy = LEGACY_ALL.test(t.subject + t.body);
+            LEGACY_ALL.lastIndex = 0;
+            setStatus(legacy ? "Older ${\"Field\"} placeholders are shown as {{Field}} and will be saved that way." : "");
+          })
+          .withFailureHandler((err) => setStatus(err.message, "error"))
+          .TE_load(name);
+      }
+
+      function save(then) {
+        const subject = $("subject").value;
+        const body = cleanMarkdown(editor.getMarkdown());
+        $("saveBtn").disabled = true;
+        setStatus("Saving…");
+        google.script.run
+          .withSuccessHandler((r) => {
+            setDirty(false);
+            if (r.unknown.length > 0) {
+              setStatus("Saved. These placeholders match no Datasheet column and will be left empty: " + r.unknown.join(", "), "error");
+            } else {
+              setStatus("Saved.", "ok");
+            }
+            if (then) then();
+          })
+          .withFailureHandler((err) => { setDirty(true); setStatus(err.message, "error"); })
+          .TE_save(state.current, subject, body);
+      }
+
+      function init(setup) {
+        const select = $("templateSelect");
+        setup.templates.forEach(name => {
+          const opt = document.createElement("option");
+          opt.value = name;
+          opt.textContent = name;
+          select.appendChild(opt);
+        });
+        setup.fields.forEach(f => {
+          const btn = document.createElement("button");
+          btn.className = "field";
+          btn.innerHTML = "<span></span>" + (f.image ? "<span class='kind'>image</span>" : "");
+          btn.firstChild.textContent = f.label;
+          btn.addEventListener("mousedown", (ev) => ev.preventDefault()); // keep the cursor where it is
+          btn.addEventListener("click", () => insertField(f.label));
+          $("fieldList").appendChild(btn);
+        });
+
+        editor = new toastui.Editor({
+          el: $("editor"),
+          height: "560px",
+          initialEditType: "wysiwyg",
+          previewStyle: "tab",
+          usageStatistics: false,
+          toolbarItems: [["heading", "bold", "italic", "strike"], ["hr", "quote"], ["ul", "ol"], ["table", "link"]],
+          widgetRules: [{ rule: PLACEHOLDER_RULE, toDOM: chipFor }]
+        });
+        editor.on("change", () => { if (!state.loading) setDirty(true); });
+        editor.on("focus", () => { state.lastFocus = "body"; });
+        $("subject").addEventListener("focus", () => { state.lastFocus = "subject"; });
+        $("subject").addEventListener("input", () => setDirty(true));
+        document.addEventListener("mousedown", (ev) => {
+          if (!ev.target.closest(".mm-chip")) document.querySelectorAll(".mm-chip.armed").forEach(c => c.classList.remove("armed"));
+        });
+
+        select.addEventListener("change", () => {
+          const target = select.value;
+          if (state.dirty) {
+            select.value = state.current;
+            state.pendingSwitch = target;
+            $("confirmBar").style.display = "block";
+          } else {
+            loadTemplate(target);
+          }
+        });
+        $("discardBtn").addEventListener("click", () => {
+          $("confirmBar").style.display = "none";
+          setDirty(false);
+          loadTemplate(state.pendingSwitch);
+        });
+        $("stayBtn").addEventListener("click", () => { $("confirmBar").style.display = "none"; });
+        $("saveBtn").addEventListener("click", () => save());
+        $("previewBtn").addEventListener("click", () => {
+          const open = () => google.script.run.withFailureHandler((err) => setStatus(err.message, "error")).TE_openPreview();
+          if (state.dirty) save(open); else open();
+        });
+
+        if (setup.current) {
+          loadTemplate(setup.current);
+        } else {
+          setStatus("No template sheets found. Run Initialize Sheets first.", "error");
+        }
+      }
+
+      google.script.run
+        .withSuccessHandler(init)
+        .withFailureHandler((err) => setStatus(err.message, "error"))
+        .TE_getSetup();
+    </script>
+  </body>
+</html>

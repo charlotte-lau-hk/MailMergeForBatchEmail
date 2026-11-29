@@ -1,8 +1,8 @@
 // @ts-nocheck
 /*******************************************************
- * Mail Merge for Batch Email (v9.4.0)
+ * Mail Merge for Batch Email (v10.0.0)
  * Maintained by Charlotte Lau
- * Last Update: 2026-11-29 (pre-send check: errors and warnings shown before sending)
+ * Last Update: 2026-11-29 (template editor, {{Field}} placeholders, shared email builder)
  * GitHub: https://github.com/charlotte-lau-hk/MailMergeForBatchEmail
  * Features: Rich-text, inline images, QR codes, attachments, multiple templates,
  *   auto-rerun, AI template suggestions, dynamic email preview
@@ -19,6 +19,7 @@ function onOpen(e) {
       .addItem('📑 Initialize Sheets', 'initializeSheets_')
       .addItem('📁 Pick Folder for Attachment', 'launchFolderPicker_')
       .addSeparator()
+      .addItem('✏️ Edit Template', 'showTemplateEditor_')
       .addItem('🔍 Preview Merged Emails', 'previewMergedEmails_')
       .addItem('📧 Send Emails Now!', 'preSendEmails_')
       .addSeparator()
@@ -381,104 +382,15 @@ function sendBatch_(ss, fresh) {
         continue;
       }
 
-      var template = rowData.template;
-      var templateSheet = ss.getSheetByName(template);
-      if (!templateSheet) {
-        log_("Row " + rowNum + ": skipped (template not found: " + template + ")");
-        dataSheet.getRange(rowNum, 2).setValue("Error and Skipped (template not found)");
+      // [2026-11-29] v10: the shared builder prepares template, attachments and images
+      var built = buildEmail_(rowData, { ss: ss, folder: folder, converter: converter });
+      if (built.error) {
+        log_("Row " + rowNum + ": skipped (" + built.error + "): " + rowData.emailAddressToSend);
+        dataSheet.getRange(rowNum, 2).setValue("Error and Skipped (" + built.error + ")");
         continue;
       }
-
-      var subjTemplate = templateSheet.getRange("B1").getValue();
-      var bodyTemplate = templateSheet.getRange("B2").getValue();
-
-      // Generate a personalized email.
-      // Given a template string, replace markers (for instance ${"First Name"}) with
-      // the corresponding value in a row object (for instance rowData.firstName).
-      var emailSubject = fillInTemplateFromObject_(subjTemplate, rowData);
-      var emailBody = fillInTemplateFromObject_(bodyTemplate, rowData);
-
-      // Adding HTML (rich-text) [added in v5.00]
-      var htmlBody = converter.makeHtml(emailBody);
-      // [2026-11-28] Readable plain-text version for mail apps that do not show HTML
-      var plainBody = htmlToPlainText_(htmlBody);
-
-      // Get a list of objects of attachments (also checking existence)
-      var attachments = new Array;
-      var fileList = [];
-      var attachmentError = 0;
-      if ((rowData.attachmentList !== undefined) && (rowData.attachmentList != "")) {
-        fileList = rowData.attachmentList.split(',').map(s => s.trim());
-      }
-      // [2026-11-27] Folder for this row only (subfolder no longer carries over to later rows)
-      var rowFolder = folder;
-      if ((rowFolder != null) && (rowData.subfolder !== undefined)) {
-        var subfolders = rowFolder.getFoldersByName(rowData.subfolder);
-        if (subfolders.hasNext()) {
-          rowFolder = subfolders.next();
-        }
-      }
-      // If no folderID given BUT attachment list is not empty, skip this email!
-      if ((rowFolder == null) && (fileList.length >0)) {
-        attachmentError++;
-      } else {
-        for (var j=0; j<fileList.length; j++) {
-          var files = rowFolder.getFilesByName(fileList[j]);
-          if (files.hasNext()) {
-            // note: assume only one file with the same name in the folder
-            attachments.push(files.next());
-          } else {
-            // file not found, assume error and skip this record
-            attachmentError++;
-          }
-        }
-      }
-
-      if (attachmentError) {
-        log_("Row " + rowNum + ": skipped (attachment error): " + rowData.emailAddressToSend);
-        dataSheet.getRange(rowNum, 2).setValue("Error and Skipped (attachment error)");
-        continue;
-      }
-
-      // [2022-04-21] Prepare inline images
-      // [2026-11-27] An image that cannot be loaded skips this row instead of stopping the run
-      var inlineImages = new Object();
-      var imageError = "";
-      for (const [key, value] of Object.entries(rowData)) {
-        if (key.substring(0,7)=="imglink" && value != "") {
-          try {
-            inlineImages[key] = UrlFetchApp.fetch(value).getBlob().setName(key);
-          } catch (e) {
-            imageError = key + " cannot be fetched";
-            break;
-          }
-        } else if (key.substring(0,7)=="imgfile" && value != "") {
-          if (rowFolder == null) {
-            imageError = key + " needs a Folder ID";
-            break;
-          }
-          var files = rowFolder.getFilesByName(value);
-          if (files.hasNext()) {
-            inlineImages[key] = files.next().getBlob().setName(key);
-          } else {
-            imageError = key + " file not found";
-            break;
-          }
-        } else if (key.substring(0,6)=="qrdata" && value != "") {
-          // [2026-10-09] use qrcode javascript library
-          try {
-            inlineImages[key] = makeQrBlob_(value, key);
-          } catch (e) {
-            log_("Row " + rowNum + ": QR code generation failed for " + value + ": " + e.message);
-          }
-        }
-      }
-
-      if (imageError) {
-        log_("Row " + rowNum + ": skipped (image error: " + imageError + "): " + rowData.emailAddressToSend);
-        dataSheet.getRange(rowNum, 2).setValue("Error and Skipped (image error: " + imageError + ")");
-        continue;
-      }
+      var attachments = built.attachments;
+      var inlineImages = built.inlineImages;
 
       // [2026-11-28] Stop cleanly before the daily quota runs out
       if (emailQuotaRemaining - unitsPerEmail < 1) {
@@ -499,10 +411,10 @@ function sendBatch_(ss, fresh) {
       if (replyTo != "") opts['replyTo'] = replyTo;
       if (noReply == true || String(noReply).toLowerCase() == "true") opts['noReply'] = true;
       if (Object.keys(inlineImages).length>0) opts['inlineImages'] = inlineImages;
-      opts['htmlBody'] = htmlBody;
+      opts['htmlBody'] = built.htmlBody;
 
       // Ref: https://developers.google.com/apps-script/reference/mail/mail-app#sendEmail(String,String,String,Object)
-      MailApp.sendEmail(rowData.emailAddressToSend, emailSubject, plainBody, opts);
+      MailApp.sendEmail(rowData.emailAddressToSend, built.subject, built.plainBody, opts);
       sent = true;
       emailQuotaRemaining -= unitsPerEmail;
       log_("Row " + rowNum + ": sent to " + rowData.emailAddressToSend + " (" + attachments.length + " attachment(s))");
@@ -662,19 +574,19 @@ function initializeSheets_() {
     "Template1": {
       data: [
         [ "Subject",
-          'Result for ${"UserName"} (${"UserID"})'],
+          'Result for {{UserName}} ({{UserID}})'],
         [ "Body (Markdown)",
-          'Dear ${"UserName"} (${"UserID"}),\n\n' +
+          'Dear {{UserName}} ({{UserID}}),\n\n' +
           'Your **elective subject** results:\n' +
-          '- X1: ${"X1"}\n' +
-          '- X2: ${"X2"}\n' +
-          '- X3: ${"X3"}\n\n' +
+          '- X1: {{X1}}\n' +
+          '- X2: {{X2}}\n' +
+          '- X3: {{X3}}\n\n' +
           '**__imgfile1__**  \n' +
-          '${"imgfile1"}\n\n' +
+          '{{imgfile1}}\n\n' +
           '**__imglink1__**  \n' +
-          '${"imglink1"}\n\n' +
+          '{{imglink1}}\n\n' +
           '**__qrdata1__**  \n' +
-          '${"qrdata1"}\n\n' +
+          '{{qrdata1}}\n\n' +
           '<br>\n' +
           'Administrator'
         ]
@@ -713,7 +625,7 @@ function initializeSheets_() {
     },
     "Usage": {
       data: [
-        [ "Mail Merge for Batch Email (v9.4)" ],
+        [ "Mail Merge for Batch Email (v10.0)" ],
         [ "Maintained by: Charlotte Lau" ],
         [ "GitHub: https://github.com/charlotte-lau-hk/MailMergeForBatchEmail" ],
         [ "Guide: https://www.syclau.hk/mail-merge-for-batch-email" ],

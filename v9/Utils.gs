@@ -4,71 +4,7 @@
 // Ref: https://developers.google.com/apps-script/articles/mail_merge
 //////////////////////////////////////////////////////////////////////////////////////////
 
-// Replaces markers in a template string with values define in a JavaScript data object.
-// Arguments:
-//   - template: string containing markers, for instance ${"Column name"}
-//   - data: JavaScript object with values to that will replace markers. For instance
-//           data.columnName will replace marker ${"Column name"}
-// Returns a string without markers. If no data is found to replace a marker, it is
-// simply removed.
-// [2025-03-28] Use Base64 embeddng if opts is not null
-function fillInTemplateFromObject_(template, data, opts = null) {
-  var email = template;
-  // Search for all the variables to be replaced, for instance ${"Column name"}
-  var templateVars = template.match(/\$\{\"[^\"]+\"\}/g);
-
-  if (templateVars != null) { // [2017-01-13] bug fix to avoid the case of no merge field
-    // Replace variables from the template with the actual values from the data object.
-    // If no value is available, replace with the empty string.
-    for (var i = 0; i < templateVars.length; ++i) {
-      // normalizeHeader ignores ${""} so we can call it directly here.
-      var variableHead = normalizeHeader_(templateVars[i]);
-      var variableData = data[variableHead];
-      // [2019-04-23] updated to avoid writing zero as empty string
-      variableData = (variableData === undefined)? "" : variableData;  
-      // [2022-04-21] Adding to embed image or qr code
-      // [2025-03-28] Replace deprecated substr() with substring()
-      if ( (variableHead.substring(0,7)=="imglink" ||
-            variableHead.substring(0,7)=="imgfile" ||
-            variableHead.substring(0,6)=="qrdata"
-           ) && variableData !="") {
-        if (!opts) {
-          variableData = "<img src='cid:"+variableHead+"'>";  
-        } else {
-          let folder = opts["folder"];
-          if (variableHead.substring(0,7)=="imglink") {
-            variableData = "<img src='"+variableData+"'>";  
-          } else {
-            let imgBlob = null;
-            if ((variableHead.substring(0,7)=="imgfile") && (folder != null)) {
-              let files = folder.getFilesByName(variableData);
-              if (files.hasNext()) {
-                imgBlob = files.next().getBlob().setName(variableHead);
-              }
-            } else {
-              // this case: variableHead.substring(0,6)=="qrdata"
-              // [2026-11-27] Same QR library as sending (QR API URL was removed in v9.1)
-              try {
-                imgBlob = makeQrBlob_(variableData, variableHead);
-              } catch (e) {
-                Logger.log("QR code generation failed for " + variableHead + ": " + e.message);
-              }
-            }
-            if (imgBlob) {
-              let contentType = imgBlob.getContentType();
-              let contentData = Utilities.base64Encode(imgBlob.getBytes());
-              variableData = "<img src='data:"+contentType+";base64,"+contentData+"'>";  
-            }
-          }
-        }
-      }
-      // [2026-11-28] Function replacement: "$&", "$`" and "$'" in the data are inserted as written
-      email = email.replace(templateVars[i], () => String(variableData));
-    }
-  }
-
-  return email;
-}
+// [2026-11-29] v10: template filling moved to EmailBuilder.gs (fillTemplate_, buildEmail_)
 
 // getRowsData iterates row by row in the input range and returns an array of objects.
 // Each object contains all the data for a given row, indexed by its normalized column name.
