@@ -86,7 +86,7 @@
         }
         if (obj.body !== undefined) {
           // The body is HTML made on the server from the template
-          writeFrame("<style>body{margin:0;padding:10px 2px;font-family:Arial,sans-serif;font-size:13px;line-height:1.5;color:#202124}"
+          writeFrame("<style>body{margin:0;padding:6px 8px;font-family:Arial,sans-serif;font-size:13px;line-height:1.4;color:#1e293b}"
                      + "p{margin:0 0 10px 0}img{max-width:100%}</style>", obj.body);
         }
       }
@@ -100,9 +100,9 @@
 
       // Simple content in the email area (loading, errors)
       function writeBody(html) {
-        writeFrame("<style>body{font-family:Arial,sans-serif;font-size:13px;padding:10px 2px;color:#5f6368}"
-                   + ".spin{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;border:2px solid #dadce0;"
-                   + "border-top-color:#1a73e8;border-radius:50%;animation:r .8s linear infinite}"
+        writeFrame("<style>body{font-family:Arial,sans-serif;font-size:13px;padding:6px 8px;color:#01579b}"
+                   + ".spin{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;border:2px solid #b3e5fc;"
+                   + "border-top-color:#0288d1;border-radius:50%;animation:r .8s linear infinite}"
                    + "@keyframes r{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}</style>",
                    html);
       }
@@ -181,90 +181,113 @@
       }
     </script>
     <style>
-      /* Compact layout that sits naturally inside Google Sheets */
-      :root {
-        --ink: #202124; --muted: #5f6368; --line: #dadce0; --bg-soft: #f1f3f4;
-        --blue: #1a73e8; --red: #c5221f;
-      }
+      /* v9 frost theme, tightened (v10) */
       * { box-sizing: border-box; }
       html, body { height: 100%; }
       body {
-        margin: 0; padding: 0 2px; color: var(--ink); background: #fff;
-        font: 13px/1.4 Roboto, Arial, sans-serif;
-        display: flex; flex-direction: column;
+        margin: 0; padding: 6px;
+        font: 13px/1.35 Arial, Helvetica, sans-serif; color: #1a2e44;
+        background: linear-gradient(135deg, #e0f7fa, #f0f4f8);
+        display: flex; flex-direction: column; gap: 6px;
       }
-      a { color: var(--blue); text-decoration: none; }
-      a:hover { text-decoration: underline; }
+      a { color: #0288d1; text-decoration: none; }
+      a:hover { color: #01579b; text-decoration: underline; }
 
-      /* Top bar: navigation on the left, template and folders on the right */
-      #top { display: flex; align-items: center; gap: 16px; padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
-      #nav { display: flex; align-items: center; gap: 2px; }
+      /* Message bar */
+      #mesg {
+        padding: 4px 8px; min-height: 26px; font-size: 12px; color: #01579b;
+        background: #fafefe; border: 1px solid #b3e5fc; border-radius: 4px;
+      }
+      #mesg.err { color: #c0392b; background: #ffebee; border-color: #ef9a9a; }
+      #mesg:empty { display: none; }
+
+      /* Two columns */
+      #container { display: flex; gap: 6px; flex: 1; min-height: 0; }
+      #left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+      #right { width: 190px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; }
+
+      /* Panels */
+      #nav, #preview, #info, #attachmentList {
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid #b3e5fc; border-radius: 5px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+        padding: 6px 8px;
+      }
+
+      /* Navigation */
+      #nav { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 8px; }
       #nav[hidden] { display: none; }
+      #nav .record-label { color: #01579b; font-size: 12px; }
       #nav input[type="button"] {
-        width: 28px; height: 26px; padding: 0; font-size: 15px; line-height: 1;
-        border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--ink); cursor: pointer;
+        padding: 3px 8px; font-size: 12px; line-height: 1.3;
+        color: #fff; background: #4fabc9; border: 0; border-radius: 4px; cursor: pointer;
       }
-      #nav input[type="button"]:hover:not(:disabled) { background: var(--bg-soft); }
-      #nav input[type="button"]:disabled { color: #bdc1c6; cursor: default; }
-      #nav .rowpick { margin: 0 6px; color: var(--muted); }
-      #nav select { height: 26px; font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 0 2px; }
-      #meta { margin-left: auto; display: flex; gap: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; }
-      #meta b { font-weight: normal; color: var(--ink); }
+      #nav input[type="button"]:hover:not(:disabled) { background: #4298b5; }
+      #nav input[type="button"]:disabled { color: #90c7e3; background: #b3e5fc; cursor: not-allowed; }
+      #nav select { padding: 2px 4px; font-size: 12px; border: 1px solid #b0bec5; border-radius: 4px; background: #fff; }
 
-      /* Message header, laid out as the recipient will see it */
-      #preview { display: grid; grid-template-columns: 58px 1fr; column-gap: 8px; row-gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-      #preview .dataLabel { color: var(--muted); text-align: right; }
-      #preview .dataValue:empty::before { content: "–"; color: #bdc1c6; }
-      #data_subject { font-weight: 500; }
-      .email { margin-right: 10px; }
+      /* Email header and body */
+      #preview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px; }
+      #preview .row { display: flex; align-items: center; min-height: 20px; }
+      #preview .dataLabel { width: 56px; flex-shrink: 0; font-weight: bold; color: #455a64; }
+      #preview .dataValue {
+        flex: 1; min-height: 20px; line-height: 18px; padding: 0 4px;
+        background: #f6fcff; border: 1px solid #b3e5fc; border-radius: 2px;
+      }
+      #preview .dataValue .email {
+        display: inline-block; margin-right: 4px; padding: 0 4px; line-height: 15px;
+        font-family: "Courier New", Courier, monospace; font-weight: bold; color: #22486d;
+        background: #e0f7fa; border: 1px solid #4dd0e1; border-radius: 4px;
+      }
+      #data_body { flex: 1; min-height: 160px; width: 100%; margin-top: 3px; background: #fff; border: 1px solid #b3e5fc; border-radius: 4px; }
 
-      /* Body fills the remaining height */
-      #data_body { flex: 1; width: 100%; min-height: 200px; border: 0; }
+      /* Side panels */
+      #info .item { display: flex; flex-direction: column; margin-bottom: 6px; }
+      #info .item:last-child { margin-bottom: 0; }
+      #info .dataLabel, #attachmentList .dataLabel { font-weight: bold; color: #455a64; text-decoration: underline; }
+      #info .dataValue { margin-top: 2px; word-break: break-word; }
+      #attachmentList { flex: 1; min-height: 0; overflow-y: auto; }
+      #data_attachments div { margin-top: 3px; word-break: break-word; }
 
-      /* Attachments under the body, like an email client */
-      #files { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
-      #files .label { color: var(--muted); margin-right: 2px; }
-      #data_attachments { display: contents; }
-      #files:has(#data_attachments:empty) { display: none; }
-      #data_attachments div { padding: 1px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg-soft); }
-
-      /* Status line */
-      #mesg { padding: 4px 0; color: var(--muted); min-height: 24px; }
-      #mesg.err { color: var(--red); }
       .spin {
-        display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px;
-        border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%;
-        animation: spin .8s linear infinite;
+        display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px;
+        border: 2px solid #b3e5fc; border-top-color: #0288d1; border-radius: 50%; animation: spin .8s linear infinite;
       }
       @keyframes spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
-
-      input[type="button"]:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+      input[type="button"]:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #0288d1; outline-offset: 1px; }
     </style>
   </head>
   <body>
-    <div id="top">
-      <div id="nav">
-        <input type="button" id="btnFirst" value="«" title="First" onclick="goRecord(-Infinity)">
-        <input type="button" id="btnPrev" value="‹" title="Previous" onclick="goRecord(-1)">
-        <span class="rowpick">Row <select id="list"></select> <span id="count"></span></span>
-        <input type="button" id="btnNext" value="›" title="Next" onclick="goRecord(1)">
-        <input type="button" id="btnLast" value="»" title="Last" onclick="goRecord(Infinity)">
-      </div>
-      <div id="meta">
-        <span>Template <b id="data_template" class="local"></b></span>
-        <span>Folder <b id="data_folderInfo" class="global"></b></span>
-        <span>Subfolder <b id="data_subfolderInfo" class="local"></b></span>
-      </div>
-    </div>
-    <div id="preview">
-      <span class="dataLabel">To</span><span id="data_to" class="dataValue local"></span>
-      <span class="dataLabel">Cc</span><span id="data_ccList" class="dataValue global"></span>
-      <span class="dataLabel">Bcc</span><span id="data_bccList" class="dataValue global"></span>
-      <span class="dataLabel">Subject</span><span id="data_subject" class="dataValue local"></span>
-    </div>
-    <iframe id="data_body" class="local" frameborder="0"></iframe>
-    <div id="files"><span class="label">Attachments</span><div id="data_attachments" class="local"></div></div>
     <div id="mesg"><span class="spin"></span>Loading…</div>
+    <div id="container">
+      <div id="left">
+        <div id="nav">
+          <input type="button" id="btnFirst" value="▐◀ First" onclick="goRecord(-Infinity)">
+          <input type="button" id="btnPrev" value="◀ Prev" onclick="goRecord(-1)">
+          <span><span class="record-label">Row</span> <select id="list"></select> <span id="count" class="record-label"></span></span>
+          <input type="button" id="btnNext" value="Next ▶" onclick="goRecord(1)">
+          <input type="button" id="btnLast" value="Last ▶▌" onclick="goRecord(Infinity)">
+        </div>
+        <div id="preview">
+          <div class="row"><span class="dataLabel">To:</span><span id="data_to" class="dataValue local"></span></div>
+          <div class="row"><span class="dataLabel">Cc:</span><span id="data_ccList" class="dataValue global"></span></div>
+          <div class="row"><span class="dataLabel">Bcc:</span><span id="data_bccList" class="dataValue global"></span></div>
+          <div class="row"><span class="dataLabel">Subject:</span><span id="data_subject" class="dataValue local"></span></div>
+          <iframe id="data_body" class="local" frameborder="0"></iframe>
+        </div>
+      </div>
+      <div id="right">
+        <div id="info">
+          <div class="item"><span class="dataLabel">Template</span><span id="data_template" class="dataValue local"></span></div>
+          <div class="item"><span class="dataLabel">Folder</span><span id="data_folderInfo" class="dataValue global"></span></div>
+          <div class="item"><span class="dataLabel">Subfolder</span><span id="data_subfolderInfo" class="dataValue local"></span></div>
+        </div>
+        <div id="attachmentList">
+          <span class="dataLabel">Attachment(s)</span>
+          <div id="data_attachments" class="local"></div>
+        </div>
+      </div>
+    </div>
   </body>
 </html>
