@@ -1,5 +1,5 @@
 /**
- * Shared email builder (v10.0.0, 2026-11-29)
+ * Shared email builder (v10.0.0)
  * Sending and preview both build an email with buildEmail_(), so a row is
  * always treated the same way. The pre-send check uses the same placeholder rules.
  */
@@ -17,33 +17,97 @@ function findPlaceholders_(text) {
   return found;
 }
 
-// Markdown to HTML. simpleLineBreaks: a single line break in the template is a line break
-// in the email (the template editor saves line breaks this way).
+// Markdown to HTML.
+//  - simpleLineBreaks: a single line break in the template is a line break in the email
+//    (the template editor saves line breaks this way)
+//  - strikethrough: ~~text~~ (the editor's Strike button)
 function makeConverter_() {
-  return new showdown.Converter({ tables: true, underline: true, simpleLineBreaks: true });
+  return new showdown.Converter({ tables: true, underline: true, simpleLineBreaks: true, strikethrough: true });
 }
 
+// [2026-11-30] Case-insensitive, so "Img Link 1" (key imgLink1) also counts
 function isImageField_(key) {
-  return key.substring(0, 7) == "imglink" || key.substring(0, 7) == "imgfile" || key.substring(0, 6) == "qrdata";
+  const k = String(key).toLowerCase();
+  return k.substring(0, 7) == "imglink" || k.substring(0, 7) == "imgfile" || k.substring(0, 6) == "qrdata";
+}
+
+// [2026-11-30] Values go into Markdown, so characters that Markdown or HTML would
+// interpret are written as entities and appear exactly as in the sheet.
+function escapeForBody_(value) {
+  return String(value).replace(/[&<>"'*_~`\[\]\\#|]/g, c => "&#" + c.charCodeAt(0) + ";");
 }
 
 // Fill all placeholders in one pass, so text inside inserted values is never replaced again.
-// imageTags: image fields become <img src='cid:field'> (used in the body only).
-function fillTemplate_(template, data, imageTags) {
+// forBody: values are escaped and image fields become <img src='cid:field'>.
+function fillTemplate_(template, data, forBody) {
   return String(template).replace(PLACEHOLDER_RE_, (match, a, b) => {
     const key = normalizeHeader_(a !== undefined ? a : b);
     let value = data[key];
     value = (value === undefined) ? "" : value; // zero stays "0"
-    if (imageTags && isImageField_(key) && value !== "") {
-      return "<img src='cid:" + key + "'>";
-    }
-    return String(value);
+    if (!forBody) return String(value);
+    if (isImageField_(key)) return value !== "" ? "<img src='cid:" + key + "'>" : "";
+    return escapeForBody_(value);
   });
+}
+
+// Caches for one execution: templates, subfolders, files and images are looked up once
+function newBuildCache_() {
+  return { templates: {}, subfolders: {}, files: {}, links: {}, qr: {} };
+}
+
+function cachedTemplate_(ctx, name) {
+  const cache = ctx.cache ? ctx.cache.templates : {};
+  if (!(name in cache)) {
+    const sheet = name ? ctx.ss.getSheetByName(name) : null;
+    cache[name] = sheet ? { subject: sheet.getRange("B1").getValue(), body: sheet.getRange("B2").getValue() } : null;
+  }
+  return cache[name];
+}
+
+function cachedSubfolder_(ctx, name) {
+  const cache = ctx.cache ? ctx.cache.subfolders : {};
+  if (!(name in cache)) {
+    const it = ctx.folder.getFoldersByName(name);
+    cache[name] = it.hasNext() ? it.next() : null;
+  }
+  return cache[name];
+}
+
+function cachedFile_(ctx, folder, name) {
+  const cache = ctx.cache ? ctx.cache.files : {};
+  const id = folder.getId() + "/" + name;
+  if (!(id in cache)) {
+    const it = folder.getFilesByName(name);
+    cache[id] = it.hasNext() ? it.next() : null; // assume only one file with the same name
+  }
+  return cache[id];
+}
+
+// Image from a link: { blob } or { error } when it cannot be used as an image
+function cachedLinkImage_(ctx, url) {
+  const cache = ctx.cache ? ctx.cache.links : {};
+  if (!(url in cache)) {
+    try {
+      const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+      const headers = response.getHeaders();
+      const type = String(headers["Content-Type"] || headers["content-type"] || "");
+      if (response.getResponseCode() != 200) {
+        cache[url] = { error: "cannot be fetched (HTTP " + response.getResponseCode() + ")" };
+      } else if (type.indexOf("image/") != 0) {
+        cache[url] = { error: "is not an image (" + (type.split(";")[0] || "unknown type") + ")" };
+      } else {
+        cache[url] = { blob: response.getBlob() };
+      }
+    } catch (e) {
+      cache[url] = { error: "cannot be fetched" };
+    }
+  }
+  return cache[url];
 }
 
 /**
  * Build the email for one row.
- * ctx: { ss, folder (main attachment folder or null), converter (Showdown converter) }
+ * ctx: { ss, folder (main attachment folder or null), converter (Showdown converter), cache (newBuildCache_()) }
  * Returns { error, subject, markdown, htmlBody, plainBody, attachments, attachmentInfo,
  *           inlineImages, rowFolder, subfolderName }.
  * error is null when the email can be sent; otherwise a short reason. The email is still
@@ -59,22 +123,29 @@ function buildEmail_(rowData, ctx) {
 
   // Template
   const templateName = (rowData.template === undefined) ? "" : String(rowData.template);
-  const templateSheet = templateName ? ctx.ss.getSheetByName(templateName) : null;
-  if (!templateSheet) {
+  const template = cachedTemplate_(ctx, templateName);
+  if (!template) {
     out.error = "template not found";
     return out;
   }
-  const subjTemplate = templateSheet.getRange("B1").getValue();
-  const bodyTemplate = templateSheet.getRange("B2").getValue();
-  if (typeof subjTemplate != "string") setError("template subject is not text");
-  if (typeof bodyTemplate != "string") setError("template body is not text");
+  if (typeof template.subject != "string") setError("template subject is not text");
+  if (typeof template.body != "string") setError("template body is not text");
 
-  // Folder for this row
-  if (ctx.folder && rowData.subfolder !== undefined && rowData.subfolder !== "") {
-    const subfolders = ctx.folder.getFoldersByName(String(rowData.subfolder));
-    if (subfolders.hasNext()) {
-      out.rowFolder = subfolders.next();
-      out.subfolderName = String(rowData.subfolder);
+  // Folder for this row. [2026-11-30] A subfolder that is named but not found is an error,
+  // so a file with the same name in the main folder is never attached by mistake.
+  if (rowData.subfolder !== undefined && rowData.subfolder !== "") {
+    const name = String(rowData.subfolder);
+    out.rowFolder = null;
+    if (!ctx.folder) {
+      setError("subfolder \"" + name + "\" needs a Folder ID");
+    } else {
+      const sub = cachedSubfolder_(ctx, name);
+      if (sub) {
+        out.rowFolder = sub;
+        out.subfolderName = name;
+      } else {
+        setError("subfolder \"" + name + "\" not found");
+      }
     }
   }
 
@@ -84,48 +155,41 @@ function buildEmail_(rowData, ctx) {
     : [];
   const missing = [];
   fileList.forEach(name => {
-    if (!out.rowFolder) {
-      missing.push(name);
-      out.attachmentInfo.push({ id: null, name: name, problem: "no Folder ID" });
-      return;
-    }
-    const files = out.rowFolder.getFilesByName(name);
-    if (files.hasNext()) {
-      const file = files.next(); // assume only one file with the same name
+    const file = out.rowFolder ? cachedFile_(ctx, out.rowFolder, name) : null;
+    if (file) {
       out.attachments.push(file);
       out.attachmentInfo.push({ id: file.getId(), name: name });
     } else {
       missing.push(name);
-      out.attachmentInfo.push({ id: null, name: name, problem: "not found" });
+      out.attachmentInfo.push({ id: null, name: name, problem: out.rowFolder ? "not found" : "no folder" });
     }
   });
   if (missing.length > 0) {
-    setError("attachment error: " + missing.join(", ") + (out.rowFolder ? " not found" : " needs a Folder ID"));
+    setError("attachment error: " + missing.join(", ") + (out.rowFolder ? " not found" : " (no folder)"));
   }
 
-  // Inline images
-  for (const [key, value] of Object.entries(rowData)) {
-    if (value === "" || value === undefined || !isImageField_(key)) continue;
-    if (key.substring(0, 7) == "imglink") {
-      try {
-        out.inlineImages[key] = UrlFetchApp.fetch(String(value)).getBlob().setName(key);
-      } catch (e) {
-        setError("image error: " + key + " cannot be fetched");
-      }
-    } else if (key.substring(0, 7) == "imgfile") {
-      if (!out.rowFolder) {
-        setError("image error: " + key + " needs a Folder ID");
-        continue;
-      }
-      const files = out.rowFolder.getFilesByName(String(value));
-      if (files.hasNext()) {
-        out.inlineImages[key] = files.next().getBlob().setName(key);
-      } else {
-        setError("image error: " + key + " file not found");
-      }
+  // Inline images: [2026-11-30] only the image fields the body actually uses
+  const bodyText = (typeof template.body == "string") ? template.body : "";
+  const usedKeys = {};
+  findPlaceholders_(bodyText).forEach(p => { if (isImageField_(p.key)) usedKeys[p.key] = true; });
+  for (const key of Object.keys(usedKeys)) {
+    const value = rowData[key];
+    if (value === undefined || value === "") continue;
+    const k = key.toLowerCase();
+    if (k.substring(0, 7) == "imglink") {
+      const img = cachedLinkImage_(ctx, String(value));
+      if (img.blob) out.inlineImages[key] = img.blob.copyBlob().setName(key);
+      else setError("image error: " + key + " " + img.error);
+    } else if (k.substring(0, 7) == "imgfile") {
+      const file = out.rowFolder ? cachedFile_(ctx, out.rowFolder, String(value)) : null;
+      if (file) out.inlineImages[key] = file.getBlob().setName(key);
+      else setError("image error: " + key + (out.rowFolder ? " file not found" : " needs a folder"));
     } else { // qrdata
       try {
-        out.inlineImages[key] = makeQrBlob_(String(value), key);
+        const cache = ctx.cache ? ctx.cache.qr : {};
+        const text = String(value);
+        if (!(text in cache)) cache[text] = makeQrBlob_(text, key);
+        out.inlineImages[key] = cache[text].copyBlob().setName(key);
       } catch (e) {
         setError("image error: " + key + " QR code cannot be generated");
       }
@@ -133,8 +197,8 @@ function buildEmail_(rowData, ctx) {
   }
 
   // Subject and body
-  if (typeof subjTemplate == "string") out.subject = fillTemplate_(subjTemplate, rowData, false);
-  if (typeof bodyTemplate == "string") out.markdown = fillTemplate_(bodyTemplate, rowData, true);
+  if (typeof template.subject == "string") out.subject = fillTemplate_(template.subject, rowData, false);
+  if (typeof template.body == "string") out.markdown = fillTemplate_(template.body, rowData, true);
   if (ctx.converter) {
     out.htmlBody = ctx.converter.makeHtml(out.markdown);
     out.plainBody = htmlToPlainText_(out.htmlBody);

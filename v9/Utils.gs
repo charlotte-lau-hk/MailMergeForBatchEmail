@@ -14,12 +14,15 @@
 //   - columnHeadersRowIndex: specifies the row number where the column names are stored.
 //       This argument is optional and it defaults to the row immediately above range;
 // Returns an Array of objects.
-function getRowsData_(sheet, range, columnHeadersRowIndex) {
+// [2026-11-30] useDisplayValues: merge fields get the values as displayed in the sheet
+// (dates, percentages, number formats); To Send and Done? keep their real values.
+function getRowsData_(sheet, range, columnHeadersRowIndex, useDisplayValues) {
   columnHeadersRowIndex = columnHeadersRowIndex || range.getRowIndex() - 1;
   var numColumns = range.getEndColumn() - range.getColumn() + 1;
   var headersRange = sheet.getRange(columnHeadersRowIndex, range.getColumn(), 1, numColumns);
   var headers = headersRange.getValues()[0];
-  return getObjects_(range.getValues(), normalizeHeaders_(headers));
+  var display = useDisplayValues ? range.getDisplayValues() : null;
+  return getObjects_(range.getValues(), normalizeHeaders_(headers), display);
 }
 
 // For every row of data in data, generates an object that contains the data. Names of
@@ -27,7 +30,9 @@ function getRowsData_(sheet, range, columnHeadersRowIndex) {
 // Arguments:
 //   - data: JavaScript 2d array
 //   - keys: Array of Strings that define the property names for the objects to create
-function getObjects_(data, keys) {
+const RAW_VALUE_KEYS_ = { toSend: true, done: true };
+
+function getObjects_(data, keys, display) {
   var objects = [];
   for (var i = 0; i < data.length; ++i) {
     var object = {};
@@ -37,7 +42,7 @@ function getObjects_(data, keys) {
       if (isCellEmpty_(cellData)) {
         continue;
       }
-      object[keys[j]] = cellData;
+      object[keys[j]] = (display && !RAW_VALUE_KEYS_[keys[j]]) ? display[i][j] : cellData;
       hasData = true;
     }
     if (hasData) {
@@ -51,13 +56,11 @@ function getObjects_(data, keys) {
 // Returns an Array of normalized Strings.
 // Arguments:
 //   - headers: Array of Strings to normalize
+// [2026-11-30] One key per column (blank headers get "_blankN"), so keys stay aligned with columns
 function normalizeHeaders_(headers) {
   var keys = [];
   for (var i = 0; i < headers.length; ++i) {
-    var key = normalizeHeader_(headers[i]);
-    if (key.length > 0) {
-      keys.push(key);
-    }
+    keys.push(String(headers[i]).trim() == "" ? "_blank" + (i + 1) : normalizeHeader_(headers[i]));
   }
   return keys;
 }
@@ -75,8 +78,8 @@ function normalizeHeader_(header) {
   var key = "";
   var upperCase = false;
 
-  for (var i=0; i <header.length; ++i) {
-    var letter = header[i];
+  // [2026-11-30] Unicode letters (e.g. Chinese) are kept; characters are read as code points
+  for (var letter of String(header)) {
     if (letter == " " && key.length > 0) {
       upperCase = true;
       continue;
@@ -94,8 +97,10 @@ function normalizeHeader_(header) {
       key += letter.toLowerCase();
     }
   }
-  // [2020.03.11] If key is empty, use a dummy random string to avoice problems
-  if (key.length==0) key = "_dummy"+Math.floor(Math.random()*10000);
+  // [2026-11-30] No letters at all: a fixed key from the characters, the same on every call
+  if (key.length == 0) {
+    key = "_h" + Array.from(String(header)).map(c => c.codePointAt(0).toString(36)).join("_");
+  }
   return key;
 }
 
@@ -108,9 +113,7 @@ function isCellEmpty_(cellData) {
 
 // Returns true if the character char is alphabetical, false otherwise.
 function isAlnum_(char) {
-  return char >= 'A' && char <= 'Z' ||
-    char >= 'a' && char <= 'z' ||
-    isDigit_(char);
+  return /^[\p{L}\p{N}]$/u.test(char);
 }
 
 // Returns true if the character char is a digit, false otherwise.

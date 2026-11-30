@@ -71,9 +71,17 @@ function validateSettings_() {
     return false;
   }
 
+  // [2026-11-30] Required Datasheet columns, found by header
+  try {
+    getControlColumns_(ss.getSheetByName("Datasheet"));
+  } catch (e) {
+    ui.alert("Datasheet Column Missing", e.message, ui.ButtonSet.OK);
+    return false;
+  }
+
   var settingsSheet = ss.getSheetByName("Settings");
-  var ccList = settingsSheet.getRange("B2").getValue();
-  var bccList = settingsSheet.getRange("B3").getValue();
+  var ccList = String(settingsSheet.getRange("B2").getValue());
+  var bccList = String(settingsSheet.getRange("B3").getValue());
   // Validate Cc and Bcc lists
   if (ccList.length>0) {
     let ccArray = ccList.split(",").map(s => s.trim());
@@ -108,7 +116,7 @@ function validateSettings_() {
 
   // Check folder existence before sending
   var templateSheet = ss.getSheetByName("Settings");
-  var folderId = templateSheet.getRange("B4").getValue();
+  var folderId = String(templateSheet.getRange("B4").getValue()).trim();
   if (folderId.length==0) folderId = null;
 
   // Check folder existence
@@ -185,22 +193,18 @@ function listRowsToSend_() {
   let ss = SpreadsheetApp.getActiveSpreadsheet();
   let dataSheet = ss.getSheetByName("Datasheet");
   let numRows = dataSheet.getMaxRows() - 1;
-  let rangeData = dataSheet.getRange(2, 1, numRows, 2).getValues();
-  // check rows to send and not yet send
+  if (numRows < 1) return [];
+  // [2026-11-30] Columns found by header, as in sending
+  const cols = getControlColumns_(dataSheet);
+  let toSendValues = dataSheet.getRange(2, cols.toSend, numRows, 1).getValues();
+  let doneValues = dataSheet.getRange(2, cols.done, numRows, 1).getValues();
+  // rows marked to send and not yet sent (numbers are relative: sheet row = number + 1)
   let toSendList = [];
-  for (let i=0; i<numRows; i++) {
-    let toSend = rangeData[i][0];
-    let done = rangeData[i][1];
-    // only those marked to send but not yet sent
-    if (!isMarkedToSend_(toSend)) {
-      continue;
-    }
-    if ((typeof done == "string") && (done == "Done")) {
-      continue;
-    }
-    toSendList.push(i+1);
-  };
-
+  for (let i = 0; i < numRows; i++) {
+    if (!isMarkedToSend_(toSendValues[i][0])) continue;
+    if (String(doneValues[i][0]) == "Done") continue;
+    toSendList.push(i + 1);
+  }
   return toSendList;
 }
 
@@ -244,15 +248,19 @@ function preSendEmails_() {
   }
 
   // check remaining quota before proceed
+  // [2026-11-30] Quota counts every recipient (To + Cc + Bcc), plus 1 for the log email
   let emailQuotaRemaining = MailApp.getRemainingDailyQuota();
-  let toSend = listRowsToSend_();
-  if (toSend.length > emailQuotaRemaining) {
+  let settings = PropertiesService.getDocumentProperties().getProperties();
+  let needed = check.rows * recipientsPerEmail_(settings.ccList, settings.bccList) + 1;
+  if (needed > emailQuotaRemaining) {
     var response = ui.alert('Mail Quota Not Enough',
-                            "You have " + toSend.length + " mails to send but "
-                            + "your remaining quota is only " + emailQuotaRemaining
-                            + ". Proceed any way?",
+                            "Sending " + check.rows + " email(s) needs " + needed + " recipient(s) of quota "
+                            + "(To, Cc and Bcc each count, plus 1 for the log email), "
+                            + "but your remaining quota is " + emailQuotaRemaining + "."
+                            + "\nSending will stop when the quota runs out. Proceed anyway?",
                             ui.ButtonSet.OK_CANCEL);
-    if (response == ui.Button.CANCEL) {
+    if (response != ui.Button.OK) { // Cancel or closed with X
+      updateDashboard_(ss, {"status": "Sending cancelled"});
       return;
     }
   }
@@ -308,9 +316,11 @@ function sendEmails_(e) {
     log_("ERROR: " + err.message);
     console.error(err);
     try { clearTriggers_(); } catch (e2) { log_("Clearing triggers failed: " + e2.message); }
+    const status = isQuotaError_(err)
+      ? "Stopped: daily email quota reached. Run again tomorrow to continue."
+      : "Stopped with error: " + err.message + " (see log email)";
     try {
-      updateDashboard_(ss, {"status": "Stopped with error: " + err.message + " (see log email)",
-                            "quota": MailApp.getRemainingDailyQuota()});
+      updateDashboard_(ss, {"status": status, "quota": MailApp.getRemainingDailyQuota()});
     } catch (e4) { console.error(e4); }
     try { endRun_(); } catch (e3) { console.error(e3); }
   } finally {
@@ -321,15 +331,17 @@ function sendEmails_(e) {
 
 function sendBatch_(ss, fresh) {
   let status = fresh ? "Start running" : "Continue running (from trigger)";
-  let now = new Date();
-  let timeRun = Utilities.formatDate(now, "GMT+8", "yyyy-MM-dd HH:mm:ss");
-  PropertiesService.getDocumentProperties().setProperty("runTime", now.getTime().toString());
+  let timeRun = Utilities.formatDate(new Date(EXEC_START_), "GMT+8", "yyyy-MM-dd HH:mm:ss");
   updateDashboard_(ss, {"status": status, "lastRun": timeRun, "trigger": "---"});
   log_(status);
   clearTriggers_();
 
   var dataSheet = ss.getSheetByName("Datasheet");
+  // [2026-11-30] "To Send" and "Done?" are found by their headers (throws if missing)
+  const cols = getControlColumns_(dataSheet);
+  if (dataSheet.getMaxRows() < 2) throw new Error("The Datasheet has no data rows");
   var dataRange = dataSheet.getRange(2, 1, dataSheet.getMaxRows() - 1, dataSheet.getMaxColumns());
+  const setStatus = (rowNum, text) => dataSheet.getRange(rowNum, cols.done).setValue(text);
 
   // Get settings configurations
   const documentProperties = PropertiesService.getDocumentProperties();
@@ -337,12 +349,6 @@ function sendBatch_(ss, fresh) {
   let {ccList, bccList, folderId, sendAs, replyTo, noReply} = settings;
   if (!folderId) folderId = null;
 
-  // converter for showdown [added in v5.00]
-  // Ref: https://github.com/anshulguleria/markdown-to-doc
-  // Options: https://github.com/showdownjs/showdown
-  var converter = makeConverter_();
-
-  // Check folder existence
   var folder = null;
   if (folderId != null) {
     folder = DriveApp.getFolderById(folderId);
@@ -352,45 +358,51 @@ function sendBatch_(ss, fresh) {
 
   // Each email uses one quota unit per recipient (To + Cc + Bcc); keep 1 for the log email
   let emailQuotaRemaining = MailApp.getRemainingDailyQuota();
-  const countAddresses = (list) => (list ? list.split(",").filter(s => s.trim() != "").length : 0);
-  const unitsPerEmail = 1 + countAddresses(ccList) + countAddresses(bccList);
+  const unitsPerEmail = recipientsPerEmail_(ccList, bccList);
 
-  // Create one JavaScript object per row of data.
-  var objects = getRowsData_(dataSheet, dataRange);
+  // [2026-11-30] Templates, folders, files and images are looked up once per execution
+  const ctx = { ss: ss, folder: folder, converter: makeConverter_(), cache: newBuildCache_() };
+
+  // One object per row; merge fields use the values as displayed in the sheet
+  var objects = getRowsData_(dataSheet, dataRange, 1, true);
+  let slowestRowMs = 0;
 
   for (var i=0; i<objects.length; ++i) {
-    // Get a row object
     var rowData = objects[i];
     // [2026-11-27] Actual sheet row of this record (empty rows are skipped by getRowsData_)
     var rowNum = dataRange.getRow() + rowData.__rowIndex;
+
+    if (!isMarkedToSend_(rowData.toSend)) continue;
+    var done = (rowData.done === undefined) ? "" : String(rowData.done);
+    if (done == "Done") continue;
+    // [2026-11-30] Rows that failed in this run are not retried by the automatic re-run
+    if (!fresh && done.indexOf("Error") == 0) continue;
+
+    // [2026-11-30] Check time before every row, with room for the slowest row so far
+    if (timeLeftMs_() < Math.max(20000, slowestRowMs * 1.5)) {
+      log_("Execution time limit near. Continuing in 30 seconds.");
+      updateDashboard_(ss, {"quota": emailQuotaRemaining});
+      setRerunTrigger_();
+      return;
+    }
+    const rowStart = Date.now();
+
     var sent = false;
     // [2026-11-28] An unexpected error in one row marks that row and the run continues
     try {
-
-      if (!isMarkedToSend_(rowData.toSend)) {
-        continue;
-      }
-
-      var done = rowData.done;
-      if ((typeof done == "string") && (done == "Done")) {
-        continue;
-      }
-
       if (!isValidEmail_(rowData.emailAddressToSend)) {
         log_("Row " + rowNum + ": invalid email: " + rowData.emailAddressToSend);
-        dataSheet.getRange(rowNum, 2).setValue("Error: Invalid email");
+        setStatus(rowNum, "Error: Invalid email");
         continue;
       }
 
       // [2026-11-29] v10: the shared builder prepares template, attachments and images
-      var built = buildEmail_(rowData, { ss: ss, folder: folder, converter: converter });
+      var built = buildEmail_(rowData, ctx);
       if (built.error) {
         log_("Row " + rowNum + ": skipped (" + built.error + "): " + rowData.emailAddressToSend);
-        dataSheet.getRange(rowNum, 2).setValue("Error and Skipped (" + built.error + ")");
+        setStatus(rowNum, "Error and Skipped (" + built.error + ")");
         continue;
       }
-      var attachments = built.attachments;
-      var inlineImages = built.inlineImages;
 
       // [2026-11-28] Stop cleanly before the daily quota runs out
       if (emailQuotaRemaining - unitsPerEmail < 1) {
@@ -403,43 +415,34 @@ function sendBatch_(ss, fresh) {
       }
 
       // Send out now
-      var opts = new Object();
-      if (attachments.length > 0) opts['attachments'] = attachments;
+      var opts = { htmlBody: built.htmlBody };
+      if (built.attachments.length > 0) opts['attachments'] = built.attachments;
       if (ccList != "") opts['cc'] = ccList;
       if (bccList != "") opts['bcc'] = bccList;
       if (sendAs != "") opts['name'] = sendAs;
       if (replyTo != "") opts['replyTo'] = replyTo;
       if (noReply == true || String(noReply).toLowerCase() == "true") opts['noReply'] = true;
-      if (Object.keys(inlineImages).length>0) opts['inlineImages'] = inlineImages;
-      opts['htmlBody'] = built.htmlBody;
+      if (Object.keys(built.inlineImages).length > 0) opts['inlineImages'] = built.inlineImages;
 
       // Ref: https://developers.google.com/apps-script/reference/mail/mail-app#sendEmail(String,String,String,Object)
       MailApp.sendEmail(rowData.emailAddressToSend, built.subject, built.plainBody, opts);
       sent = true;
       emailQuotaRemaining -= unitsPerEmail;
-      log_("Row " + rowNum + ": sent to " + rowData.emailAddressToSend + " (" + attachments.length + " attachment(s))");
+      log_("Row " + rowNum + ": sent to " + rowData.emailAddressToSend + " (" + built.attachments.length + " attachment(s))");
 
-      // Mark "Done" in Datasheet
-      dataSheet.getRange(rowNum, 2).setValue("Done");
+      // Mark "Done" and save it now, so a sent email is never sent again
+      setStatus(rowNum, "Done");
       SpreadsheetApp.flush();
-
-      // Checking time-out
-      if (isTimedOut_()) {
-        // prepare trigger for re-run after 30 seconds
-        log_("Execution time limit reached. Continuing in 30 seconds.");
-        updateDashboard_(ss, {"quota": emailQuotaRemaining});
-        setRerunTrigger_();
-        return;
-      };
     } catch (err) {
-      if (isQuotaError_(err)) throw err; // quota exhausted: stop the whole run
+      if (isQuotaError_(err)) throw err; // daily quota exhausted: stop the whole run
       log_("Row " + rowNum + ": " + (sent ? "sent, but then error: " : "skipped (error: ") + err.message + (sent ? "" : ")"));
       try {
-        dataSheet.getRange(rowNum, 2).setValue(sent ? "Done" : "Error and Skipped (" + err.message + ")");
+        setStatus(rowNum, sent ? "Done" : "Error and Skipped (" + err.message + ")");
       } catch (e2) {
         log_("Row " + rowNum + ": could not write status: " + e2.message);
       }
-      continue;
+    } finally {
+      slowestRowMs = Math.max(slowestRowMs, Date.now() - rowStart);
     }
   }
 
@@ -448,6 +451,38 @@ function sendBatch_(ss, fresh) {
   updateDashboard_(ss, {"status": "Completed", "quota": emailQuotaRemaining - 1});
   clearTriggers_();
   endRun_();
+}
+
+// [2026-11-30] Start of this execution (global code runs once at the start of every execution)
+var EXEC_START_ = Date.now();
+const EXEC_BUDGET_MS_ = 340 * 1000; // Apps Script stops an execution at 6 minutes (360 s)
+
+function timeLeftMs_() {
+  return EXEC_BUDGET_MS_ - (Date.now() - EXEC_START_);
+}
+
+// Recipients counted per email (To + Cc + Bcc)
+function recipientsPerEmail_(ccList, bccList) {
+  const count = (list) => (list ? String(list).split(",").filter(s => s.trim() != "").length : 0);
+  return 1 + count(ccList) + count(bccList);
+}
+
+// [2026-11-30] Columns of "To Send" and "Done?" (1-based), found by header; throws if missing
+function getControlColumns_(dataSheet) {
+  const headers = dataSheet.getRange(1, 1, 1, dataSheet.getMaxColumns()).getValues()[0];
+  const keys = headers.map(h => (String(h).trim() == "" ? "" : normalizeHeader_(h)));
+  const find = (key) => keys.indexOf(key) + 1;
+  const cols = { toSend: find("toSend"), done: find("done"), email: find("emailAddressToSend"), template: find("template") };
+  const missing = [];
+  if (!cols.toSend) missing.push("To Send");
+  if (!cols.done) missing.push("Done?");
+  if (!cols.email) missing.push("Email Address to Send");
+  if (!cols.template) missing.push("Template");
+  if (missing.length > 0) {
+    throw new Error("Datasheet column(s) not found: " + missing.join(", ")
+                    + ". Check the header row or run Initialize Sheets.");
+  }
+  return cols;
 }
 
 // ---------- Run log (kept across executions of one run) [2026-11-28] ----------
@@ -510,7 +545,8 @@ function endRun_() {
 
 // Errors from MailApp when the daily quota is used up
 function isQuotaError_(err) {
-  return /too many times|quota|limit exceeded/i.test(String(err && err.message));
+  // [2026-11-30] Only the daily limit; per-message limits (attachment or body size) are row errors
+  return /too many times for one day|daily quota/i.test(String(err && err.message));
 }
 
 // Alert only when a user interface exists (not in trigger runs)
@@ -697,16 +733,6 @@ function initializeSheets_() {
 
 // [2025-04-04] New timeout handleing mechanism
 // [2025-04-09] Update to use BigInt
-function isTimedOut_() {
-  let now = BigInt(Date.now());
-  let lastRun = BigInt(PropertiesService.getDocumentProperties().getProperty("runTime") || 0);
-  if (now - lastRun >= 330 * 1000) {
-    Logger.log("Timeout, prepare for re-run");
-    return true;
-  } else {
-    return false;
-  }
-}
 
 // Set re-run trigger
 function setRerunTrigger_() {
@@ -727,12 +753,13 @@ function setRerunTrigger_() {
 
 // Clear triggers
 function clearTriggers_() {
-  let triggers = ScriptApp.getProjectTriggers();
-  for (let i = 0; i < triggers.length; i++) {
-    Logger.log("Deleting trigger: " + triggers[i].getUniqueId().toString());
-    ScriptApp.deleteTrigger(triggers[i]);
-    Utilities.sleep(1000);
-  }
+  // [2026-11-30] Only this script's re-run triggers; other triggers the user added are kept
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() == "sendEmails_")
+    .forEach(t => {
+      Logger.log("Deleting trigger: " + t.getUniqueId());
+      ScriptApp.deleteTrigger(t);
+    });
   PropertiesService.getDocumentProperties().deleteProperty("triggerId");
 }
 

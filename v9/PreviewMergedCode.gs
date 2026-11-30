@@ -86,7 +86,7 @@ function previewRow(rowNum) {
   let dataRange = dataSheet.getRange(rowNum+1, 1, 1, dataSheet.getMaxColumns());
 
   // Create one JavaScript object per row of data.
-  let objects = getRowsData_(dataSheet, dataRange, 1); // columnHeadersRowIndex is 1
+  let objects = getRowsData_(dataSheet, dataRange, 1, true); // headers in row 1; displayed values
   let rowData = objects[0];
 
   let folder = null;
@@ -113,6 +113,10 @@ function previewRow(rowNum) {
     "body": embedInlineImages_(built.htmlBody, built.inlineImages),
     "problem": built.error
   };
+  // [2026-11-30] Same check as sending: an invalid address is skipped
+  if (!isValidEmail_(rowData.emailAddressToSend)) {
+    row["problem"] = "invalid email address \"" + (rowData.emailAddressToSend || "") + "\"";
+  }
   if (built.subfolderName) {
     row["subfolderInfo"] = { "id": built.rowFolder.getId(), "name": built.subfolderName };
   }

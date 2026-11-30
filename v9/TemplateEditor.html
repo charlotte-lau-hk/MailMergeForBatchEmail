@@ -170,12 +170,15 @@
 
       // Remove the n-th placeholder (the chip's position among all chips)
       function removeChip(chip) {
-        const chips = Array.from(editor.getRootElement().querySelectorAll(".mm-chip"));
+        // Chips in the rich-text view (the hidden Markdown view has its own copies)
+        const chips = Array.from(document.querySelectorAll("#editor .toastui-editor-ww-container .mm-chip"));
         const index = chips.indexOf(chip);
         if (index < 0) return;
-        let md = cleanMarkdown(editor.getMarkdown());
+        // Count fields outside tables only: fields inside tables are not shown as chips
         let n = -1;
-        md = md.replace(PLACEHOLDER_ALL, (m) => (++n === index ? "" : m));
+        const md = cleanMarkdown(editor.getMarkdown()).split("\n").map(line =>
+          /^\s*\|/.test(line) ? line : line.replace(PLACEHOLDER_ALL, (m) => (++n === index ? "" : m))
+        ).join("\n");
         editor.setMarkdown(toEditor(md), false);
         setDirty(true);
       }
@@ -210,9 +213,18 @@
             state.loading = false;
             setDirty(false);
             hideLoading();
-            const legacy = LEGACY_ALL.test(t.subject + t.body);
-            LEGACY_ALL.lastIndex = 0;
-            setStatus(legacy ? "Older ${\"Field\"} placeholders are shown as {{Field}} and will be saved that way." : "");
+            const notes = [];
+            if (/\$\{"[^"]+"\}/.test(t.subject + t.body)) {
+              notes.push("Older ${\"Field\"} placeholders are shown as {{Field}} and will be saved that way.");
+            }
+            // The editor cannot keep these; saving would change them
+            if (/__[^_\n]+__/.test(t.body)) {
+              notes.push("This template uses __underline__, which the editor saves as bold.");
+            }
+            if (/<(?!br\s*\/?>)[a-z][^>]*>/i.test(t.body)) {
+              notes.push("This template contains HTML, which the editor may change when saving. Use the Markdown tab to check before saving.");
+            }
+            setStatus(notes.join(" "));
           })
           .withFailureHandler((err) => { hideLoading(); setStatus(err.message, "error"); })
           .TE_load(name);
@@ -264,7 +276,13 @@
           previewStyle: "tab",
           usageStatistics: false,
           toolbarItems: [["heading", "bold", "italic", "strike"], ["hr", "quote"], ["ul", "ol"], ["table", "link"]],
-          widgetRules: [{ rule: PLACEHOLDER_RULE, toDOM: chipFor }]
+          widgetRules: [{ rule: PLACEHOLDER_RULE, toDOM: chipFor }],
+          // Pasted or dropped images would be stored inside the cell and are blocked by Gmail
+          hooks: {
+            addImageBlobHook: () => {
+              setStatus("Images cannot be pasted into a template. Put the image file name or link in an imgfile or imglink column and insert that field.", "error");
+            }
+          }
         });
         editor.on("change", () => { if (!state.loading) setDirty(true); });
         editor.on("focus", () => setTarget("body"));

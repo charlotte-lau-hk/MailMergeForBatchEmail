@@ -91,11 +91,11 @@
         }
       }
 
+      // [2026-11-30] The body is shown in a sandboxed frame: scripts in the data cannot run,
+      // and the frame cannot reach this dialog. Links open in a new tab.
       function writeFrame(head, bodyHtml) {
-        const doc = el("data_body").contentDocument;
-        doc.open();
-        doc.write("<!DOCTYPE html><html><head>" + head + "</head><body>" + bodyHtml + "</body></html>");
-        doc.close();
+        el("data_body").srcdoc = "<!DOCTYPE html><html><head><meta charset='utf-8'><base target='_blank'>"
+          + head + "</head><body>" + bodyHtml + "</body></html>";
       }
 
       // Simple content in the email area (loading, errors)
@@ -274,7 +274,7 @@
           <div class="row"><span class="dataLabel">Cc:</span><span id="data_ccList" class="dataValue global"></span></div>
           <div class="row"><span class="dataLabel">Bcc:</span><span id="data_bccList" class="dataValue global"></span></div>
           <div class="row"><span class="dataLabel">Subject:</span><span id="data_subject" class="dataValue local"></span></div>
-          <iframe id="data_body" class="local" frameborder="0"></iframe>
+          <iframe id="data_body" class="local" frameborder="0" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
         </div>
       </div>
       <div id="right">

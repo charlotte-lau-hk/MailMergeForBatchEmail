@@ -30,8 +30,9 @@ function FP_getFolderContents(folderId) {
     fileList.sort();
     return { folders: folderList, files: fileList };
   } catch (e) {
+    // [2026-11-30] Report the problem instead of showing an empty folder
     Logger.log("Fetch error: " + e.message);
-    return { folders: [], files: [] };
+    throw new Error("This folder cannot be opened: " + e.message);
   }
 }
 
@@ -46,7 +47,7 @@ function FP_returnFolderId(folderId) {
   var handlerFunc = FP_HANDLERS_[handlerName];
   if (!handlerFunc) {
     Logger.log("Invalid handler: " + handlerName);
-    return;
+    throw new Error("The folder could not be saved. Close this window and open the folder picker again from the menu.");
   }
   handlerFunc(folderId);
   PropertiesService.getUserProperties().deleteProperty("FP_handler"); // clear after use

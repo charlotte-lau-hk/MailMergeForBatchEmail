@@ -18,8 +18,7 @@ function showTemplateEditor_() {
 // Template sheets and merge fields for the editor
 function TE_getSetup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const templates = ss.getSheets().map(sh => sh.getName())
-    .filter(name => TE_SYSTEM_SHEETS_.indexOf(name) == -1);
+  const templates = ss.getSheets().filter(isTemplateSheet_).map(sh => sh.getName());
 
   const fields = [];
   const dataSheet = ss.getSheetByName("Datasheet");
@@ -40,9 +39,16 @@ function TE_getSetup() {
   return { templates: templates, fields: fields, current: current };
 }
 
+// [2026-11-30] A template sheet has "Subject" in A1 (as made by Initialize Sheets);
+// other sheets are never listed or overwritten.
+function isTemplateSheet_(sheet) {
+  if (!sheet || TE_SYSTEM_SHEETS_.indexOf(sheet.getName()) != -1) return false;
+  return String(sheet.getRange("A1").getValue()).trim().toLowerCase() == "subject";
+}
+
 function TE_load(name) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
-  if (!sheet || TE_SYSTEM_SHEETS_.indexOf(name) != -1) throw new Error("Template \"" + name + "\" not found");
+  if (!isTemplateSheet_(sheet)) throw new Error("\"" + name + "\" is not a template sheet (A1 must be \"Subject\")");
   return {
     name: name,
     subject: String(sheet.getRange("B1").getValue()),
@@ -54,8 +60,11 @@ function TE_load(name) {
 function TE_save(name, subject, body) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(name);
-  if (!sheet || TE_SYSTEM_SHEETS_.indexOf(name) != -1) throw new Error("Template \"" + name + "\" not found");
-  sheet.getRange("A1:B2").setValues([["Subject", String(subject)], ["Body (Markdown)", String(body)]]);
+  if (!isTemplateSheet_(sheet)) throw new Error("\"" + name + "\" is not a template sheet (A1 must be \"Subject\")");
+  // [2026-11-30] Plain text, so Sheets never turns the text into a number, date or formula
+  const range = sheet.getRange("B1:B2");
+  range.setNumberFormat("@");
+  range.setValues([[String(subject)], [String(body)]]);
 
   const keys = {};
   const dataSheet = ss.getSheetByName("Datasheet");

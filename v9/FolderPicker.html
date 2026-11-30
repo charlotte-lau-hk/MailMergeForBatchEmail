@@ -53,6 +53,7 @@
       // [2026-11-30] Plain JavaScript (no jQuery). The path is a list of {id, name}; the last one is the current folder.
       const el = (id) => document.getElementById(id);
       const path = [{ id: "root", name: "My Drive" }];
+      let request = 0; // only the latest folder request is shown
 
       function item(text, cls) {
         const li = document.createElement("li");
@@ -78,6 +79,7 @@
       }
 
       function open() {
+        const mine = ++request;
         renderPath();
         el("pick").disabled = true;
         el("folders").replaceChildren();
@@ -86,6 +88,7 @@
         el("status").innerHTML = "<span class='spin'></span>Loading…";
         google.script.run
           .withSuccessHandler((data) => {
+            if (mine !== request) return;
             el("status").textContent = "";
             el("pick").disabled = false;
             el("folders").replaceChildren(...(data.folders.length ? data.folders.map(([id, name]) => {
@@ -99,6 +102,7 @@
             el("files").replaceChildren(...(data.files.length ? data.files.map(name => item(name)) : [item("No files", "note")]));
           })
           .withFailureHandler((err) => {
+            if (mine !== request) return;
             el("status").className = "err";
             el("status").textContent = err.message;
           })
