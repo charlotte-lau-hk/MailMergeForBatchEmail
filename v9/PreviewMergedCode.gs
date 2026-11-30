@@ -1,6 +1,7 @@
 // [2025-03-26] New feature for v9
 // Preview merged emails
 function previewMergedEmails_() {
+  ensureEditorTrigger_();
   let ui = SpreadsheetApp.getUi();
   if (!validateSettings_()) {
     ui.alert("⚠️ Settings Invalid",

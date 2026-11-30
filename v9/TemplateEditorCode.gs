@@ -9,6 +9,7 @@ const TE_SYSTEM_SHEETS_ = ["Dashboard", "Usage", "Settings", "Datasheet"];
 const TE_CONTROL_COLUMNS_ = ["toSend", "done", "template", "attachmentList", "subfolder"];
 
 function showTemplateEditor_() {
+  ensureEditorTrigger_();
   const html = HtmlService.createHtmlOutputFromFile("TemplateEditor")
     .setWidth(1100)
     .setHeight(720);
@@ -82,4 +83,47 @@ function TE_save(name, subject, body) {
 // Open the preview from the editor (replaces the editor dialog)
 function TE_openPreview() {
   previewMergedEmails_();
+}
+
+
+// [2026-12-01] Checkbox in B3 of a template sheet opens the editor.
+// A simple onEdit trigger cannot open a dialog, so an installable trigger is added
+// for the user the first time they use the menu (it needs their authorization).
+const TE_LAUNCH_CELL_ = "B3";
+const TE_TRIGGER_HANDLER_ = "onTemplateCheckbox_";
+
+function ensureEditorTrigger_() {
+  try {
+    const exists = ScriptApp.getProjectTriggers().some(t =>
+      t.getHandlerFunction() == TE_TRIGGER_HANDLER_ && t.getEventType() == ScriptApp.EventType.ON_EDIT);
+    if (!exists) {
+      ScriptApp.newTrigger(TE_TRIGGER_HANDLER_).forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet()).onEdit().create();
+    }
+  } catch (err) {
+    Logger.log("Editor checkbox trigger not set: " + err.message);
+  }
+}
+
+function isLaunchCheck_(e) {
+  return !!(e && e.range && e.range.getA1Notation() == TE_LAUNCH_CELL_
+    && String(e.value).toUpperCase() == "TRUE" && isTemplateSheet_(e.range.getSheet()));
+}
+
+// Installable trigger: clear the checkbox at once (so it works like a button), then open the editor
+function onTemplateCheckbox_(e) {
+  if (!isLaunchCheck_(e)) return;
+  e.range.setValue(false);
+  e.range.getSheet().activate();
+  showTemplateEditor_();
+}
+
+// Simple trigger: if the box is still ticked a few seconds later, the installable trigger
+// is not set up for this user yet, so explain how to turn it on.
+function onEdit(e) {
+  if (!isLaunchCheck_(e)) return;
+  Utilities.sleep(5000);
+  if (e.range.getValue() === true) {
+    e.range.setValue(false);
+    e.source.toast("Open ✏️ Edit Template from the Mail Merge menu once. After that, this checkbox opens the editor.", "Template editor", 10);
+  }
 }

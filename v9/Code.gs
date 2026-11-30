@@ -210,6 +210,7 @@ function listRowsToSend_() {
 
 // Prepare to send emails
 function preSendEmails_() {
+  ensureEditorTrigger_();
   var ui = SpreadsheetApp.getUi();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!validateSettings_()) {
@@ -275,11 +276,13 @@ function setAttachmentFolderId_(folderId) {
 
 // to call Folder Picker
 function launchFolderPicker_() {
+  ensureEditorTrigger_();
   FP_showFolderPicker(setAttachmentFolderId_);
 }
 
 // Check and show mail quota
 function checkMailQuota_() {
+  ensureEditorTrigger_();
   let ss = SpreadsheetApp.getActiveSpreadsheet();
   let emailQuotaRemaining = MailApp.getRemainingDailyQuota();
   updateDashboard_(ss, {"quota": emailQuotaRemaining});
@@ -588,6 +591,7 @@ function initializeSheets_() {
   let currentUser = Session.getActiveUser().getEmail();
   let ui = SpreadsheetApp.getUi();
   let ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureEditorTrigger_();
 
   // To setup dashboard with default content
   const defaults = {
@@ -624,7 +628,8 @@ function initializeSheets_() {
           '**QR code**\n' +
           '{{qrdata1}}\n\n' +
           'Administrator'
-        ]
+        ],
+        [ "Use Template Editor", false ]
       ],
       format: {
         "border": true,
@@ -695,6 +700,8 @@ function initializeSheets_() {
       sheet.getRange(1, 2, data.length, 1).setHorizontalAlignment("center");
     } else if (sheetName == "Datasheet") {
       sheet.getRange("A:F").setBackground("#fffdd0");
+    } else if (sheetName == "Template1") {
+      sheet.getRange("B3").insertCheckboxes(); // ticking it opens the template editor
     }
     range.setVerticalAlignment('top');
     sheet.autoResizeRows(1, data.length);
