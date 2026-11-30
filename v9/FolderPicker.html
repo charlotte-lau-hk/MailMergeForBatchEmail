@@ -3,41 +3,46 @@
   <head>
     <base target="_top">
     <style>
-      /* Same compact look as the preview and template editor */
-      :root { --ink: #202124; --muted: #5f6368; --line: #dadce0; --bg-soft: #f1f3f4; --blue: #1a73e8; --red: #c5221f; }
+      /* v9 frost theme, tightened (same as the preview dialog) */
       * { box-sizing: border-box; }
-      body { margin: 0; padding: 0 2px; color: var(--ink); background: #fff; font: 13px/1.4 Roboto, Arial, sans-serif; }
-      #path { padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
-      #path button { border: 0; background: none; padding: 0; font: inherit; color: var(--blue); cursor: pointer; }
-      #path button:hover { text-decoration: underline; }
-      #path .current { font-weight: 500; }
-      #path .sep { color: var(--muted); margin: 0 4px; }
-      .lists { display: flex; gap: 8px; margin-top: 8px; }
-      .col { flex: 1; min-width: 0; }
-      .col h3 { margin: 0 0 4px; font-size: 13px; font-weight: normal; color: var(--muted); }
-      ul { list-style: none; margin: 0; padding: 0; height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
-      li { padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      #folders li { cursor: pointer; }
-      #folders li:hover { background: var(--bg-soft); }
-      #files li { color: var(--muted); }
-      li.note { color: var(--muted); font-style: italic; cursor: default; }
-      .bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-      #status { flex: 1; color: var(--muted); }
-      #status.err { color: var(--red); }
-      #pick { height: 30px; padding: 0 14px; font: inherit; color: #fff; background: var(--blue); border: 1px solid var(--blue); border-radius: 4px; cursor: pointer; }
-      #pick:disabled { opacity: .45; cursor: default; }
-      :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-      .spin { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px;
-              border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%; animation: spin .8s linear infinite; }
+      body { margin: 0; padding: 6px; color: #1a2e44; font: 13px/1.35 Arial, Helvetica, sans-serif;
+             background: linear-gradient(135deg, #e0f7fa, #f0f4f8); }
+      .panel { background: rgba(255, 255, 255, 0.85); border: 1px solid #b3e5fc; border-radius: 5px;
+               box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); padding: 6px 8px; }
+      #path button { border: 0; background: none; padding: 0; font: inherit; color: #0288d1; cursor: pointer; }
+      #path button:hover { color: #01579b; text-decoration: underline; }
+      #path .current { font-weight: bold; }
+      #path .sep { color: #455a64; margin: 0 4px; }
+      .lists { display: flex; gap: 6px; margin-top: 6px; }
+      .col { flex: 1; min-width: 0; padding: 0; overflow: hidden; }
+      .col h3 { margin: 0; padding: 5px 8px; font-size: 13px; color: #455a64; border-bottom: 1px solid #b3e5fc; }
+      ul { list-style: none; margin: 0; padding: 0; height: 300px; overflow-y: auto; }
+      li { padding: 3px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #folders li { color: #0288d1; cursor: pointer; }
+      #folders li:hover { color: #01579b; background: #e0f7fa; }
+      li.note { color: #78909c; font-style: italic; cursor: default; }
+      #folders li.note:hover { background: none; }
+      .bar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+      #status { flex: 1; min-height: 24px; padding: 3px 8px; font-size: 12px; color: #01579b;
+                background: #fafefe; border: 1px solid #b3e5fc; border-radius: 4px; }
+      #status:empty { visibility: hidden; }
+      #status.err { color: #c0392b; background: #ffebee; border-color: #ef9a9a; }
+      #pick { height: 26px; padding: 0 10px; font: inherit; font-size: 12px; color: #fff; background: #4fabc9;
+              border: 0; border-radius: 4px; cursor: pointer; }
+      #pick:hover:not(:disabled) { background: #4298b5; }
+      #pick:disabled { color: #90c7e3; background: #b3e5fc; cursor: not-allowed; }
+      :focus-visible { outline: 2px solid #0288d1; outline-offset: 1px; }
+      .spin { display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px;
+              border: 2px solid #b3e5fc; border-top-color: #0288d1; border-radius: 50%; animation: spin .8s linear infinite; }
       @keyframes spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
     </style>
   </head>
   <body>
-    <div id="path"></div>
+    <div id="path" class="panel"></div>
     <div class="lists">
-      <div class="col"><h3>Folders</h3><ul id="folders"></ul></div>
-      <div class="col"><h3>Files</h3><ul id="files"></ul></div>
+      <div class="col panel"><h3>Folders</h3><ul id="folders"></ul></div>
+      <div class="col panel"><h3>Files</h3><ul id="files"></ul></div>
     </div>
     <div class="bar">
       <span id="status"></span>

@@ -6,86 +6,98 @@
     <link rel="stylesheet" href="https://uicdn.toast.com/editor/3.2.2/toastui-editor.min.css">
     <script src="https://uicdn.toast.com/editor/3.2.2/toastui-editor-all.min.js"></script>
     <style>
-      /* Same compact look as the preview dialog */
-      :root {
-        --ink: #202124; --muted: #5f6368; --line: #dadce0; --bg-soft: #f1f3f4;
-        --blue: #1a73e8; --red: #c5221f; --green: #188038;
-        --field: #e8eaed; --field-img: #e8f0fe;
-      }
+      /* v9 frost theme, tightened (same as the preview dialog) */
       * { box-sizing: border-box; }
-      body { margin: 0; padding: 0 2px; color: var(--ink); background: #fff; font: 13px/1.4 Roboto, Arial, sans-serif; }
-      .bar { display: flex; gap: 8px; align-items: center; padding: 4px 0 8px; }
+      body {
+        margin: 0; padding: 6px; color: #1a2e44;
+        font: 13px/1.35 Arial, Helvetica, sans-serif;
+        background: linear-gradient(135deg, #e0f7fa, #f0f4f8);
+      }
+      .panel {
+        background: rgba(255, 255, 255, 0.85); border: 1px solid #b3e5fc; border-radius: 5px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); padding: 6px 8px;
+      }
+      .bar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+      .bar .dataLabel { font-weight: bold; color: #455a64; }
       select, input[type=text] {
-        height: 30px; font: inherit; font-size: 14px; color: var(--ink);
-        padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff;
+        height: 26px; padding: 0 6px; font: inherit; color: #1a2e44;
+        background: #f6fcff; border: 1px solid #b3e5fc; border-radius: 3px;
       }
       #subject { flex: 1; }
       button {
-        height: 30px; padding: 0 14px; font: inherit; color: var(--ink);
-        border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer;
+        height: 26px; padding: 0 10px; font: inherit; font-size: 12px;
+        color: #fff; background: #4fabc9; border: 0; border-radius: 4px; cursor: pointer;
       }
-      button:hover:not(:disabled) { background: var(--bg-soft); }
-      button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
-      button.primary:hover:not(:disabled) { background: #1765cc; }
-      button:disabled { opacity: 0.45; cursor: default; }
-      :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+      button:hover:not(:disabled) { background: #4298b5; }
+      button:disabled { color: #90c7e3; background: #b3e5fc; cursor: not-allowed; }
+      button.secondary { color: #01579b; background: #fff; border: 1px solid #b3e5fc; }
+      button.secondary:hover:not(:disabled) { background: #e0f7fa; }
+      :focus-visible { outline: 2px solid #0288d1; outline-offset: 1px; }
 
-      .main { display: flex; gap: 8px; }
+      .main { display: flex; gap: 6px; }
       #editor { flex: 1; min-width: 0; }
-      .fields { width: 200px; height: 560px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
-      .fields .hint { padding: 6px 8px; color: var(--muted); border-bottom: 1px solid var(--line); }
+      .fields { width: 190px; height: 560px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+      .fields .hint { padding: 5px 8px; font-weight: bold; color: #455a64; border-bottom: 1px solid #b3e5fc; }
+      #fieldList { flex: 1; overflow-y: auto; }
       .field {
-        display: flex; justify-content: space-between; width: 100%; height: auto; padding: 5px 8px;
-        border: 0; border-radius: 0; text-align: left; background: #fff;
+        display: flex; justify-content: space-between; width: 100%; height: auto; padding: 4px 8px;
+        color: #0288d1; background: none; border: 0; border-radius: 0; text-align: left; font-size: 13px;
       }
-      .field .kind { color: var(--muted); font-size: 12px; }
+      .field:hover:not(:disabled) { color: #01579b; background: #e0f7fa; }
+      .field .kind { color: #455a64; font-size: 11px; }
 
-      #status { min-height: 24px; padding: 4px 0; color: var(--muted); }
-      #status.error { color: var(--red); }
-      #status.ok { color: var(--green); }
-      #confirmBar { display: none; padding: 4px 0; color: var(--ink); }
-      #confirmBar button { height: 26px; margin-left: 6px; }
-
-      /* Merge fields in the editor look like mail merge fields: «Name» on grey */
-      .mm-chip {
-        display: inline-block; padding: 0 3px; border-radius: 2px; background: var(--field);
-        color: var(--ink); cursor: pointer; user-select: none; white-space: nowrap;
-      }
-      .mm-chip.image { background: var(--field-img); }
-      .mm-chip .x { display: none; margin-left: 4px; color: var(--red); }
-      .mm-chip.armed { box-shadow: 0 0 0 1px var(--blue); }
-      .mm-chip.armed .x { display: inline; }
+      #status { min-height: 24px; margin-top: 6px; padding: 4px 8px; font-size: 12px; color: #01579b;
+                background: #fafefe; border: 1px solid #b3e5fc; border-radius: 4px; }
+      #status:empty { display: none; }
+      #status.error { color: #c0392b; background: #ffebee; border-color: #ef9a9a; }
+      #status.ok { color: #1b5e20; background: #f1f8e9; border-color: #c5e1a5; }
+      #confirmBar { display: none; margin-top: 6px; padding: 4px 8px; font-size: 12px; color: #7a4f01;
+                    background: #fff8e1; border: 1px solid #ffe082; border-radius: 4px; }
+      #confirmBar button { height: 22px; margin-left: 6px; }
 
       /* Insertion target: the field list inserts into whichever box is outlined */
-      #subject.target { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+      #subject.target { border-color: #0288d1; box-shadow: 0 0 0 1px #0288d1; }
+
+      /* Merge fields in the editor: «Name», styled like the email tags in the preview */
+      .mm-chip {
+        display: inline-block; padding: 0 4px; line-height: 16px; white-space: nowrap;
+        color: #22486d; background: #e0f7fa; border: 1px solid #4dd0e1; border-radius: 4px;
+        cursor: pointer; user-select: none;
+      }
+      .mm-chip.image { background: #fff8e1; border-color: #ffd54f; color: #5d4037; }
+      .mm-chip .x { display: none; margin-left: 4px; font-weight: bold; color: #c0392b; }
+      .mm-chip.armed { box-shadow: 0 0 0 1px #0288d1; }
+      .mm-chip.armed .x { display: inline; }
 
       /* Loading */
-      #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-                 gap: 8px; background: rgba(255,255,255,.85); color: var(--muted); z-index: 10; }
+      #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
+                 color: #01579b; background: rgba(240, 248, 252, 0.85); z-index: 10; }
       #loading.hidden { display: none; }
-      .spin { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--blue);
+      .spin { width: 13px; height: 13px; border: 2px solid #b3e5fc; border-top-color: #0288d1;
               border-radius: 50%; animation: spin .8s linear infinite; }
       @keyframes spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
 
-      /* Quieter editor chrome */
-      .toastui-editor-defaultUI { border-color: var(--line); border-radius: 4px; }
-      .toastui-editor-defaultUI-toolbar { background: #fff; border-bottom-color: var(--line); }
-      .toastui-editor-contents { font-family: Arial, sans-serif; font-size: 13px; }
+      /* Editor chrome to match */
+      .toastui-editor-defaultUI { border-color: #b3e5fc; border-radius: 5px; background: #fff; }
+      .toastui-editor-defaultUI-toolbar { background: #f6fcff; border-bottom-color: #b3e5fc; }
+      .toastui-editor-contents { font-family: Arial, sans-serif; font-size: 13px; color: #1e293b; }
     </style>
   </head>
   <body>
     <div id="loading"><span class="spin"></span><span id="loadingText">Loading editor…</span></div>
-    <div class="bar">
-      <select id="templateSelect" title="Template"></select>
-      <input type="text" id="subject" placeholder="Subject">
-      <button id="previewBtn">Preview</button>
-      <button id="saveBtn" class="primary" disabled>Save</button>
+    <div class="bar panel">
+      <span class="dataLabel">Template</span>
+      <select id="templateSelect"></select>
+      <span class="dataLabel">Subject</span>
+      <input type="text" id="subject">
+      <button id="previewBtn" class="secondary">Preview</button>
+      <button id="saveBtn" disabled>Save</button>
     </div>
     <div class="main">
       <div id="editor"></div>
-      <div class="fields">
-        <div class="hint" id="hint">Click to insert into the body</div>
+      <div class="fields panel">
+        <div class="hint" id="hint">Insert into body</div>
         <div id="fieldList"></div>
       </div>
     </div>
@@ -128,7 +140,7 @@
       function setTarget(target) {
         state.lastFocus = target;
         $("subject").classList.toggle("target", target === "subject");
-        $("hint").textContent = target === "subject" ? "Click to insert into the subject" : "Click to insert into the body";
+        $("hint").textContent = target === "subject" ? "Insert into subject" : "Insert into body";
       }
       function toNewSyntax(text) { return String(text).replace(LEGACY_ALL, "{{$1}}"); }
 
