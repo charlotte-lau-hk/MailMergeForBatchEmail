@@ -56,6 +56,18 @@
       .mm-chip.armed { box-shadow: 0 0 0 1px var(--blue); }
       .mm-chip.armed .x { display: inline; }
 
+      /* Insertion target: the field list inserts into whichever box is outlined */
+      #subject.target { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+
+      /* Loading */
+      #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+                 gap: 8px; background: rgba(255,255,255,.85); color: var(--muted); z-index: 10; }
+      #loading.hidden { display: none; }
+      .spin { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--blue);
+              border-radius: 50%; animation: spin .8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+
       /* Quieter editor chrome */
       .toastui-editor-defaultUI { border-color: var(--line); border-radius: 4px; }
       .toastui-editor-defaultUI-toolbar { background: #fff; border-bottom-color: var(--line); }
@@ -63,6 +75,7 @@
     </style>
   </head>
   <body>
+    <div id="loading"><span class="spin"></span><span id="loadingText">Loading editor…</span></div>
     <div class="bar">
       <select id="templateSelect" title="Template"></select>
       <input type="text" id="subject" placeholder="Subject">
@@ -72,7 +85,7 @@
     <div class="main">
       <div id="editor"></div>
       <div class="fields">
-        <div class="hint">Click to insert</div>
+        <div class="hint" id="hint">Click to insert into the body</div>
         <div id="fieldList"></div>
       </div>
     </div>
@@ -96,8 +109,27 @@
       function setStatus(text, cls) { $("status").textContent = text || ""; $("status").className = cls || ""; }
       function setDirty(d) { state.dirty = d; $("saveBtn").disabled = !d; }
 
-      // Editor Markdown without Toast UI's internal widget syntax ($$widget0 {{Field}}$$)
-      function cleanMarkdown(md) { return md.replace(/\$\$widget\d+ ([\s\S]*?)\$\$/g, "$1"); }
+      const ZW = "\u200B";
+      function showLoading(text) { $("loadingText").textContent = text; $("loading").classList.remove("hidden"); }
+      function hideLoading() { $("loading").classList.add("hidden"); }
+
+      // Before loading into the editor:
+      //  - two-space line breaks become <br>, which the editor keeps (it drops "  \n")
+      //  - fields inside table rows are not turned into chips (the editor fails on chips in tables)
+      function toEditor(md) {
+        return md.split("\n")
+          .map(line => /^\s*\|/.test(line) ? line.replace(/\{\{/g, "{" + ZW + "{") : line)
+          .join("\n")
+          .replace(/ {2,}\n/g, "<br>\n");
+      }
+      // After the editor: remove its internal widget syntax ($$widget0 {{Field}}$$) and the table marker
+      function cleanMarkdown(md) { return md.replace(/\$\$widget\d+ ([\s\S]*?)\$\$/g, "$1").split(ZW).join(""); }
+
+      function setTarget(target) {
+        state.lastFocus = target;
+        $("subject").classList.toggle("target", target === "subject");
+        $("hint").textContent = target === "subject" ? "Click to insert into the subject" : "Click to insert into the body";
+      }
       function toNewSyntax(text) { return String(text).replace(LEGACY_ALL, "{{$1}}"); }
 
       function chipFor(text) {
@@ -132,7 +164,7 @@
         let md = cleanMarkdown(editor.getMarkdown());
         let n = -1;
         md = md.replace(PLACEHOLDER_ALL, (m) => (++n === index ? "" : m));
-        editor.setMarkdown(md, false);
+        editor.setMarkdown(toEditor(md), false);
         setDirty(true);
       }
 
@@ -154,21 +186,23 @@
       }
 
       function loadTemplate(name) {
-        setStatus("Loading " + name + "…");
+        showLoading("Loading " + name + "…");
+        setStatus("");
         google.script.run
           .withSuccessHandler((t) => {
             state.loading = true;
             state.current = t.name;
             $("templateSelect").value = t.name;
             $("subject").value = toNewSyntax(t.subject);
-            editor.setMarkdown(toNewSyntax(t.body), false);
+            editor.setMarkdown(toEditor(toNewSyntax(t.body)), false);
             state.loading = false;
             setDirty(false);
+            hideLoading();
             const legacy = LEGACY_ALL.test(t.subject + t.body);
             LEGACY_ALL.lastIndex = 0;
             setStatus(legacy ? "Older ${\"Field\"} placeholders are shown as {{Field}} and will be saved that way." : "");
           })
-          .withFailureHandler((err) => setStatus(err.message, "error"))
+          .withFailureHandler((err) => { hideLoading(); setStatus(err.message, "error"); })
           .TE_load(name);
       }
 
@@ -176,9 +210,11 @@
         const subject = $("subject").value;
         const body = cleanMarkdown(editor.getMarkdown());
         $("saveBtn").disabled = true;
-        setStatus("Saving…");
+        showLoading("Saving…");
+        setStatus("");
         google.script.run
           .withSuccessHandler((r) => {
+            hideLoading();
             setDirty(false);
             if (r.unknown.length > 0) {
               setStatus("Saved. These placeholders match no Datasheet column and will be left empty: " + r.unknown.join(", "), "error");
@@ -187,7 +223,7 @@
             }
             if (then) then();
           })
-          .withFailureHandler((err) => { setDirty(true); setStatus(err.message, "error"); })
+          .withFailureHandler((err) => { hideLoading(); setDirty(true); setStatus(err.message, "error"); })
           .TE_save(state.current, subject, body);
       }
 
@@ -219,8 +255,8 @@
           widgetRules: [{ rule: PLACEHOLDER_RULE, toDOM: chipFor }]
         });
         editor.on("change", () => { if (!state.loading) setDirty(true); });
-        editor.on("focus", () => { state.lastFocus = "body"; });
-        $("subject").addEventListener("focus", () => { state.lastFocus = "subject"; });
+        editor.on("focus", () => setTarget("body"));
+        $("subject").addEventListener("focus", () => setTarget("subject"));
         $("subject").addEventListener("input", () => setDirty(true));
         document.addEventListener("mousedown", (ev) => {
           if (!ev.target.closest(".mm-chip")) document.querySelectorAll(".mm-chip.armed").forEach(c => c.classList.remove("armed"));
@@ -251,14 +287,24 @@
         if (setup.current) {
           loadTemplate(setup.current);
         } else {
+          hideLoading();
           setStatus("No template sheets found. Run Initialize Sheets first.", "error");
         }
       }
 
-      google.script.run
-        .withSuccessHandler(init)
-        .withFailureHandler((err) => setStatus(err.message, "error"))
-        .TE_getSetup();
+      if (typeof toastui === "undefined") {
+        // The editor library comes from uicdn.toast.com; without it the dialog cannot work
+        hideLoading();
+        setStatus("The editor could not be loaded (uicdn.toast.com may be blocked or offline). "
+                  + "Close this window and try again, or edit cells B1 (subject) and B2 (body) of the template sheet directly.", "error");
+        $("saveBtn").disabled = true;
+        $("previewBtn").disabled = true;
+      } else {
+        google.script.run
+          .withSuccessHandler(init)
+          .withFailureHandler((err) => { hideLoading(); setStatus(err.message, "error"); })
+          .TE_getSetup();
+      }
     </script>
   </body>
 </html>

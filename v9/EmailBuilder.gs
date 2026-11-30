@@ -17,6 +17,12 @@ function findPlaceholders_(text) {
   return found;
 }
 
+// Markdown to HTML. simpleLineBreaks: a single line break in the template is a line break
+// in the email (the template editor saves line breaks this way).
+function makeConverter_() {
+  return new showdown.Converter({ tables: true, underline: true, simpleLineBreaks: true });
+}
+
 function isImageField_(key) {
   return key.substring(0, 7) == "imglink" || key.substring(0, 7) == "imgfile" || key.substring(0, 6) == "qrdata";
 }

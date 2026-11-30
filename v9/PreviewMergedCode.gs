@@ -98,8 +98,8 @@ function previewRow(rowNum) {
     }
   }
 
-  // [2026-11-29] v10: same builder as sending; the body stays Markdown (converted in the dialog)
-  let built = buildEmail_(rowData, { ss: ss, folder: folder, converter: null });
+  // [2026-11-30] v10: same builder and Markdown converter as sending; HTML is made here
+  let built = buildEmail_(rowData, { ss: ss, folder: folder, converter: makeConverter_() });
   let row = {
     "row": rowNum,
     "to": rowData.emailAddressToSend,
@@ -110,7 +110,7 @@ function previewRow(rowNum) {
       "name": a.problem ? a.name + " (⚠️ " + (a.problem == "not found" ? "File not found" : "Folder not set") + ")" : a.name
     })),
     "subject": built.subject,
-    "body": embedInlineImages_(built.markdown, built.inlineImages),
+    "body": embedInlineImages_(built.htmlBody, built.inlineImages),
     "problem": built.error
   };
   if (built.subfolderName) {

@@ -3,7 +3,8 @@
   <head>
     <base target="_top">
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/showdown/2.1.0/showdown.min.js"></script>
+    <!-- jQuery from a second CDN if the first one is blocked -->
+    <script>window.jQuery || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"><\/script>');</script>
     <!--<link rel="stylesheet" href="https://ssl.gstatic.com/docs/script/css/add-ons1.css">-->
     <script>
       // Scoped state
@@ -12,7 +13,7 @@
         inflight: {}, // rowNum -> callbacks waiting for a request already sent
         list: [],
         idx: 0,
-        converter: new showdown.Converter({ tables: true, underline: true })
+        converter: null // [2026-11-30] the body arrives as HTML from the server
       }
       // On page load
       $(document).ready(function() {
@@ -70,7 +71,7 @@
             } else if (["to", "ccList", "bccList"].includes(key)) {
               val = val.split(",").map(s => "<span class='email'>"+s.trim()+"</span>").join("");
             } else if (key === "body") {
-              val = state.converter.makeHtml(val);
+              // already HTML
               // Write to iframe
               const iframe = $element[0]; // Get the raw iframe element
               const doc = iframe.contentDocument || iframe.contentWindow.document;
@@ -142,7 +143,10 @@
         if (iframe) {
           const doc = iframe.contentDocument || iframe.contentWindow.document;
           doc.open();
-          doc.write("<html><body style='font-family: Arial, sans-serif; font-size: 13px; padding: 10px 2px; color: #5f6368;'>" + html + "</body></html>");
+          doc.write("<html><head><style>body{font-family:Arial,sans-serif;font-size:13px;padding:10px 2px;color:#5f6368;}"
+                    + ".spin{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;border:2px solid #dadce0;border-top-color:#1a73e8;border-radius:50%;animation:r .8s linear infinite}"
+                    + "@keyframes r{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}</style></head>"
+                    + "<body>" + html + "</body></html>");
           doc.close();
         }
       }
@@ -168,7 +172,8 @@
         // Clear all .local elements except iframe
         $(".local").not("#data_body").empty();
 
-        writeBody("Loading. Please wait.");
+        writeBody("<span class='spin'></span>Loading…");
+        $("#mesg").removeClass("err").html("<span class='spin'></span>Loading row " + (rowNum + 1) + "…");
         
         fetchRow(rowNum, displayMailContent, (err) => {
           if (state.list[state.idx] !== rowNum) return;
@@ -238,6 +243,13 @@
       /* Status line */
       #mesg { padding: 4px 0; color: var(--muted); min-height: 24px; }
       #mesg.err { color: var(--red); }
+      .spin {
+        display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px;
+        border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%;
+        animation: spin .8s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
 
       input[type="button"]:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
     </style>
@@ -265,6 +277,14 @@
     </div>
     <iframe id="data_body" class="local" frameborder="0"></iframe>
     <div id="files"><span class="label">Attachments</span><div id="data_attachments" class="local"></div></div>
-    <div id="mesg">Loading…</div>
+    <div id="mesg"><span class="spin"></span>Loading…</div>
+    <script>
+      // If jQuery could not be loaded at all, say so instead of showing an empty dialog
+      if (!window.jQuery) {
+        document.getElementById("mesg").className = "err";
+        document.getElementById("mesg").textContent =
+          "The preview could not load a required library (jQuery). Check the network connection and open the preview again.";
+      }
+    </script>
   </body>
 </html>

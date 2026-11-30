@@ -340,7 +340,7 @@ function sendBatch_(ss, fresh) {
   // converter for showdown [added in v5.00]
   // Ref: https://github.com/anshulguleria/markdown-to-doc
   // Options: https://github.com/showdownjs/showdown
-  var converter = new showdown.Converter({tables:true,underline:true});
+  var converter = makeConverter_();
 
   // Check folder existence
   var folder = null;
@@ -577,17 +577,16 @@ function initializeSheets_() {
           'Result for {{UserName}} ({{UserID}})'],
         [ "Body (Markdown)",
           'Dear {{UserName}} ({{UserID}}),\n\n' +
-          'Your **elective subject** results:\n' +
+          'Your **elective subject** results:\n\n' +
           '- X1: {{X1}}\n' +
           '- X2: {{X2}}\n' +
           '- X3: {{X3}}\n\n' +
-          '**__imgfile1__**  \n' +
+          '**Image file**\n' +
           '{{imgfile1}}\n\n' +
-          '**__imglink1__**  \n' +
+          '**Image link**\n' +
           '{{imglink1}}\n\n' +
-          '**__qrdata1__**  \n' +
+          '**QR code**\n' +
           '{{qrdata1}}\n\n' +
-          '<br>\n' +
           'Administrator'
         ]
       ],
