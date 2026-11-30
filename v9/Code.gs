@@ -1,8 +1,8 @@
 // @ts-nocheck
 /*******************************************************
- * Mail Merge for Batch Email (v9.3.0)
+ * Mail Merge for Batch Email (v9.4.0)
  * Maintained by Charlotte Lau
- * Last Update: 2026-11-28 (row-level error handling, lock, full-run log, quota handling, plain-text body)
+ * Last Update: 2026-11-29 (pre-send check: errors and warnings shown before sending)
  * GitHub: https://github.com/charlotte-lau-hk/MailMergeForBatchEmail
  * Features: Rich-text, inline images, QR codes, attachments, multiple templates,
  *   auto-rerun, AI template suggestions, dynamic email preview
@@ -213,12 +213,32 @@ function preSendEmails_() {
     return;
   }
 
-  // Adding confirmation box
-  // Ref: https://developers.google.com/apps-script/reference/base/ui#alerttitle-prompt-buttons
-  var response = ui.alert('Confirm Sending Emails',
-                          "You are about to send batch emails. Proceed?\nNote: Any time-based triggers will be cleared.",
-                          ui.ButtonSet.OK_CANCEL);
-  if (response == ui.Button.CANCEL) {
+  // [2026-11-29] Pre-send check: find problems before any email is sent
+  updateDashboard_(ss, {"status": "Checking rows to send..."});
+  SpreadsheetApp.flush();
+  let check = preSendCheck_(ss, PropertiesService.getDocumentProperties().getProperties());
+  let problems = check.errors.length + check.warnings.length;
+  if (check.rows == 0 && problems == 0) {
+    updateDashboard_(ss, {"status": "Nothing to send"});
+    ui.alert("Nothing to Send", "No rows are marked to send (or all are already Done).", ui.ButtonSet.OK);
+    return;
+  }
+  let proceed;
+  if (problems > 0 || check.incomplete) {
+    updateDashboard_(ss, {"status": "Pre-send check: " + check.errors.length + " error(s), "
+                                    + check.warnings.length + " warning(s)"});
+    proceed = (ui.alert("Problems Found", preSendCheckMessage_(check), ui.ButtonSet.YES_NO) == ui.Button.YES);
+  } else {
+    updateDashboard_(ss, {"status": "Pre-send check: no problems found"});
+    // Ref: https://developers.google.com/apps-script/reference/base/ui#alerttitle-prompt-buttons
+    proceed = (ui.alert('Confirm Sending Emails',
+                        "Pre-send check found no problems in " + check.rows + " row(s)."
+                        + "\nYou are about to send batch emails. Proceed?"
+                        + "\nNote: Any time-based triggers will be cleared.",
+                        ui.ButtonSet.OK_CANCEL) == ui.Button.OK);
+  }
+  if (!proceed) {
+    updateDashboard_(ss, {"status": "Sending cancelled"});
     return;
   }
 
@@ -693,7 +713,7 @@ function initializeSheets_() {
     },
     "Usage": {
       data: [
-        [ "Mail Merge for Batch Email (v9.3)" ],
+        [ "Mail Merge for Batch Email (v9.4)" ],
         [ "Maintained by: Charlotte Lau" ],
         [ "GitHub: https://github.com/charlotte-lau-hk/MailMergeForBatchEmail" ],
         [ "Guide: https://www.syclau.hk/mail-merge-for-batch-email" ],

@@ -3,14 +3,21 @@
 A Google Apps Script to send batch emails with rich-text, inline images, QR codes, attachments, and dynamic previews, integrated with Google Sheets and Drive.  
 **(Click [this direct link](https://syclau.hk/mailmerge) to make a copy of the pre-configured Google Sheets file with the scripts)**
 
-[![Version](https://img.shields.io/badge/version-9.3.0-F1C40F)](https://syclau.hk/mailmerge)  
+[![Version](https://img.shields.io/badge/version-9.4.0-F1C40F)](https://syclau.hk/mailmerge)  
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Charlotte%20Lau-0288D1?logo=linkedin)](https://www.linkedin.com/in/charlotte-lau-hk/)  
 [![Website](https://img.shields.io/badge/Website-syclau.hk-D81B60)](https://www.syclau.hk)  
-*Last Updated: 2026-11-28 (v9.3.0)*
+*Last Updated: 2026-11-30 (v9.4.0)*
 
 ## Overview
 
 `MailMergeForBatchEmail` is a powerful tool for sending personalized batch emails using Google Sheets as a data source and Google Drive for attachments. It supports rich-text email bodies (via Markdown), inline images, QR codes, and attachments from a selected folder. The script includes a dynamic folder picker, email preview with navigation, and automatic rerun for large batches, making it ideal for educators, administrators, or anyone needing to send customized emails in bulk.
+
+## What’s New in v9.4
+
+- **Pre-Send Check**: "Send Emails Now!" first checks every row marked to send and lists any problems in one dialog before anything is sent.
+  - **Errors** (row will be skipped): invalid email address, template not found, template subject or body not text, attachment or image file not found, a file with no Folder ID, an image link that cannot be loaded, more than 50 recipients per message.
+  - **Warnings** (row is still sent): a placeholder that matches no Datasheet column, duplicate file names in the folder, a subfolder that was not found.
+- Choose **Yes** to send anyway or **No** to cancel. When no problems are found, the usual confirmation shows how many rows were checked.
 
 ## What’s New in v9.3
 
