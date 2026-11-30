@@ -2,164 +2,119 @@
 <html>
   <head>
     <base target="_top">
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-    <!--<link rel="stylesheet" href="https://ssl.gstatic.com/docs/script/css/add-ons1.css">-->
-    <script>
-      // On page load
-      $(document).ready(function() {
-        getFolderContents("root");
-      });
-
-      function getFolderContents(folderId) {
-        $('#folderList').empty().append("<option selected disabled='disabled'>Loading subfolders...</option>");
-        $('#fileList').empty().append("<option selected disabled='disabled'>Loading files...</option>");
-        google.script.run
-          .withSuccessHandler(function(data) {
-            listFolders(data.folders);
-            listFiles(data.files);
-          })
-          .withFailureHandler(function(err) {
-            $('#folderList').empty().append("<option selected disabled='disabled'>Error: " + err.message + "</option>");
-            $('#fileList').empty().append("<option selected disabled='disabled'>Error: " + err.message + "</option>");
-          })
-          .FP_getFolderContents(folderId);
-
-        // Handlers
-        function listFolders(folderList) {
-          $('#folderList').empty()
-            .append("<option selected disabled='disabled'>Or choose a sub-folder...</option>");
-          if (folderId !== "root") {
-            $('#folderList').append("<option value='parent'>.. (parent folder)</option>");
-          }
-          for (var i = 0; i < folderList.length; i++) {
-            $('#folderList').append("<option value='" + folderList[i][0] + "'>" + folderList[i][1] + "</option>");
-          }
-        }
-
-        function listFiles(fileList) {
-          $('#fileList').empty();
-          for (var i = 0; i < fileList.length; i++) {
-            $('#fileList').append("<option>" + fileList[i] + "</option>");
-          }
-        }
-      }
-
-      function goSubFolder() {
-        var folderName = $("#folderList").find(':selected').text();
-        var folderId = $("#folderList").find(':selected').val();
-        if (folderId === "parent") {
-          goBack(1);
-        } else {
-          let count = $("#folderPath").children("div").length;
-          let $line = $("<div>").addClass("hierarchy");
-          if (count == 1) {
-            $line.append("┗ ");
-          } else if (count>1) {
-            $line.append("　".repeat(count-1)).append("┗ ");
-          }
-          $line.append("<span id='" + folderId + "' class='folder' onclick='goBack(this.id)'>" + folderName + "</span>")
-            .appendTo("#folderPath");
-          //$('#folderPath').append("<div id='" + folderId + "' onclick='goBack(this.id)'>" + folderName + "</div>");
-          getFolderContents(folderId);
-        }
-      }
-
-      function goBack(folderId) {
-        if ($("#" + folderId).is(":last-child")) return; // Do nothing if last child
-        if (folderId === 1) {
-          $("#folderPath div:last-child").remove();
-        } else {
-          $("#" + folderId).nextAll().remove();
-        }
-        getFolderContents($("#folderPath div:last-child").attr('id'));
-      }
-
-      function pickFolder() {
-        var folderId = $("#folderPath div:last-child").attr('id');
-        $("#pickButton").val("Working...").addClass("working").prop("disabled", true);
-        $("#folderList").prop("disabled", true);
-        
-        google.script.run.withSuccessHandler(afterSet).FP_returnFolderId(folderId);
-        
-        function afterSet(result) {
-          google.script.host.close();
-        }
-      }
-    </script>
     <style>
-      body {
-        margin: 0;
-        padding: 10px;
-        font-family: 'Arial', sans-serif;
-        background: linear-gradient(135deg, #e0f7fa, #f0f4f8);
-        color: #1a2e44;
-        font-size: 13px;
-      }
-      input[type=button] {
-        padding: 5px 10px;
-        border-radius: 4px;
-        background-color: #4fabc9;
-        color: #ffffff;
-        border: none;
-        cursor: pointer;
-      }
-      input[type=button]:hover {
-        background-color: #4298b5;
-      }
-      input[type=button].working {
-        font-style: italic;
-        background-color: #b3e5fc;
-      }
-      #folderPath {
-        margin: 8px 0;
-        background: rgba(255, 255, 255, 0.85);
-        padding: 6px;
-        border-radius: 4px;
-        border: 1px solid #b3e5fc;
-      }
-      #folderPath div span.folder {
-        text-decoration: underline;
-        color: #0288d1;
-        cursor: pointer;
-      }
-      #folderPath div span.folder:hover {
-        color: #01579b;
-      }
-      #folderPath div span.hierarchy {
-        color: #455a64;
-        font-family: 'Courier New', Courier, monospace;
-        white-space: pre;
-      }
-      #folderPath div:last-child span.folder {
-        font-weight: 600;
-        cursor: auto;
-      }
-      #folderList, #fileList {
-        margin: 6px 0;
-        padding: 4px;
-        border-radius: 4px;
-        border: 1px solid #b0bec5;
-        background: rgba(255, 255, 255, 0.9);
-        width: 100%;
-      }
-      #folderList option:first-child, #fileList option {
-        color: #1a2e44;
-        padding: 2px 4px;
-      }
-      .text {
-        color: #01579b;
-      }
+      /* Same compact look as the preview and template editor */
+      :root { --ink: #202124; --muted: #5f6368; --line: #dadce0; --bg-soft: #f1f3f4; --blue: #1a73e8; --red: #c5221f; }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 0 2px; color: var(--ink); background: #fff; font: 13px/1.4 Roboto, Arial, sans-serif; }
+      #path { padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
+      #path button { border: 0; background: none; padding: 0; font: inherit; color: var(--blue); cursor: pointer; }
+      #path button:hover { text-decoration: underline; }
+      #path .current { font-weight: 500; }
+      #path .sep { color: var(--muted); margin: 0 4px; }
+      .lists { display: flex; gap: 8px; margin-top: 8px; }
+      .col { flex: 1; min-width: 0; }
+      .col h3 { margin: 0 0 4px; font-size: 13px; font-weight: normal; color: var(--muted); }
+      ul { list-style: none; margin: 0; padding: 0; height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
+      li { padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #folders li { cursor: pointer; }
+      #folders li:hover { background: var(--bg-soft); }
+      #files li { color: var(--muted); }
+      li.note { color: var(--muted); font-style: italic; cursor: default; }
+      .bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+      #status { flex: 1; color: var(--muted); }
+      #status.err { color: var(--red); }
+      #pick { height: 30px; padding: 0 14px; font: inherit; color: #fff; background: var(--blue); border: 1px solid var(--blue); border-radius: 4px; cursor: pointer; }
+      #pick:disabled { opacity: .45; cursor: default; }
+      :focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+      .spin { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px;
+              border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%; animation: spin .8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
     </style>
   </head>
   <body>
-    <div class="text">Pick the folder where files for attachment are stored.</div>
-    <div id="folderPath">
-      <div id="root" class="folder" onclick="goBack(this.id)">My Drive</div>
+    <div id="path"></div>
+    <div class="lists">
+      <div class="col"><h3>Folders</h3><ul id="folders"></ul></div>
+      <div class="col"><h3>Files</h3><ul id="files"></ul></div>
     </div>
-    <input type="button" id="pickButton" class="action" value="Pick This Folder" 
-      onclick="pickFolder()" tabindex="0" aria-label="Confirm folder selection">
-    <select id="folderList" onchange="goSubFolder()" tabindex="0" aria-label="Choose a subfolder"></select>
-    <div class="text">Files in this folder:</div>
-    <select id="fileList" size="5" disabled></select>
+    <div class="bar">
+      <span id="status"></span>
+      <button id="pick" disabled>Use this folder</button>
+    </div>
+
+    <script>
+      // [2026-11-30] Plain JavaScript (no jQuery). The path is a list of {id, name}; the last one is the current folder.
+      const el = (id) => document.getElementById(id);
+      const path = [{ id: "root", name: "My Drive" }];
+
+      function item(text, cls) {
+        const li = document.createElement("li");
+        li.textContent = text;
+        if (cls) li.className = cls;
+        return li;
+      }
+
+      function renderPath() {
+        const parts = [];
+        path.forEach((f, i) => {
+          if (i > 0) parts.push(Object.assign(document.createElement("span"), { className: "sep", textContent: "›" }));
+          if (i === path.length - 1) {
+            parts.push(Object.assign(document.createElement("span"), { className: "current", textContent: f.name }));
+          } else {
+            const b = document.createElement("button");
+            b.textContent = f.name;
+            b.addEventListener("click", () => { path.length = i + 1; open(); });
+            parts.push(b);
+          }
+        });
+        el("path").replaceChildren(...parts);
+      }
+
+      function open() {
+        renderPath();
+        el("pick").disabled = true;
+        el("folders").replaceChildren();
+        el("files").replaceChildren();
+        el("status").className = "";
+        el("status").innerHTML = "<span class='spin'></span>Loading…";
+        google.script.run
+          .withSuccessHandler((data) => {
+            el("status").textContent = "";
+            el("pick").disabled = false;
+            el("folders").replaceChildren(...(data.folders.length ? data.folders.map(([id, name]) => {
+              const li = item(name);
+              li.tabIndex = 0;
+              const go = () => { path.push({ id: id, name: name }); open(); };
+              li.addEventListener("click", go);
+              li.addEventListener("keydown", (ev) => { if (ev.key === "Enter") go(); });
+              return li;
+            }) : [item("No subfolders", "note")]));
+            el("files").replaceChildren(...(data.files.length ? data.files.map(name => item(name)) : [item("No files", "note")]));
+          })
+          .withFailureHandler((err) => {
+            el("status").className = "err";
+            el("status").textContent = err.message;
+          })
+          .FP_getFolderContents(path[path.length - 1].id);
+      }
+
+      el("pick").addEventListener("click", () => {
+        el("pick").disabled = true;
+        el("status").className = "";
+        el("status").innerHTML = "<span class='spin'></span>Saving…";
+        google.script.run
+          .withSuccessHandler(() => google.script.host.close())
+          .withFailureHandler((err) => {
+            el("pick").disabled = false;
+            el("status").className = "err";
+            el("status").textContent = err.message;
+          })
+          .FP_returnFolderId(path[path.length - 1].id);
+      });
+
+      open();
+    </script>
   </body>
 </html>
