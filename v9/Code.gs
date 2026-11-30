@@ -80,8 +80,17 @@ function validateSettings_() {
   }
 
   var settingsSheet = ss.getSheetByName("Settings");
-  var ccList = String(settingsSheet.getRange("B2").getValue());
-  var bccList = String(settingsSheet.getRange("B3").getValue());
+  // [2026-12-01] Settings are found by their label in column A, not by fixed cells
+  const missing = SETTINGS_LABELS_.filter(label => !settingCell_(settingsSheet, label));
+  if (missing.length) {
+    ui.alert("Settings Row Missing",
+             "These rows are missing from the Settings sheet: " + missing.join(", ")
+             + "\nRestore them, or run Initialize Sheets to recreate the Settings sheet.",
+             ui.ButtonSet.OK);
+    return false;
+  }
+  var ccList = String(settingCell_(settingsSheet, "Cc").getValue());
+  var bccList = String(settingCell_(settingsSheet, "Bcc").getValue());
   // Validate Cc and Bcc lists
   if (ccList.length>0) {
     let ccArray = ccList.split(",").map(s => s.trim());
@@ -115,14 +124,14 @@ function validateSettings_() {
   }
 
   // Check folder existence before sending
-  var templateSheet = ss.getSheetByName("Settings");
-  var folderId = String(templateSheet.getRange("B4").getValue()).trim();
+  var folderId = String(settingCell_(settingsSheet, "Folder ID").getValue()).trim();
   if (folderId.length==0) folderId = null;
 
   // Check folder existence
   if (folderId != null) {
     try {
-      DriveApp.getFolderById(folderId);
+      const folder = DriveApp.getFolderById(folderId);
+      try { showFolderName_(settingCell_(settingsSheet, "Folder ID"), folder); } catch (err) { Logger.log(err.message); }
     } catch(e) {
       var response = ui.alert("Folder Error",
                           "The folder does not exist or you don't have permission to access it!"
@@ -136,9 +145,9 @@ function validateSettings_() {
     "ccList": ccList,
     "bccList": bccList,
     "folderId": folderId || "",
-    "sendAs":  settingsSheet.getRange("B5").getValue(),
-    "replyTo": settingsSheet.getRange("B6").getValue(),
-    "noReply": settingsSheet.getRange("B7").getValue()
+    "sendAs":  settingCell_(settingsSheet, "Send as").getValue(),
+    "replyTo": settingCell_(settingsSheet, "Reply to").getValue(),
+    "noReply": settingCell_(settingsSheet, "No reply").getValue()
   });
   // clear status on dashboard
   updateDashboard_(ss, {"status": "Validation done."});
@@ -210,7 +219,7 @@ function listRowsToSend_() {
 
 // Prepare to send emails
 function preSendEmails_() {
-  ensureEditorTrigger_();
+  ensureCheckboxTrigger_();
   var ui = SpreadsheetApp.getUi();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!validateSettings_()) {
@@ -271,18 +280,44 @@ function preSendEmails_() {
 
 // handler for File Picker functions
 function setAttachmentFolderId_(folderId) {
-  SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Settings").getRange("B4").setValue(folderId);
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Settings");
+  const cell = settingCell_(sheet, "Folder ID");
+  if (!cell) throw new Error("The Settings sheet has no Folder ID row. Run Initialize Sheets to recreate it.");
+  cell.setValue(folderId);
+  showFolderName_(cell, DriveApp.getFolderById(folderId));
+}
+
+// [2026-12-01] Settings rows, found by the label in column A
+const SETTINGS_LABELS_ = ["Cc", "Bcc", "Folder ID", "Send as", "Reply to", "No reply"];
+const FOLDER_PICK_LABEL_ = "Choose folder";
+
+function settingCell_(sheet, label) {
+  if (!sheet) return null;
+  const labels = sheet.getRange(1, 1, sheet.getLastRow() || 1, 1).getValues();
+  const want = label.toLowerCase();
+  for (let i = 0; i < labels.length; i++) {
+    if (String(labels[i][0]).trim().toLowerCase() == want) return sheet.getRange(i + 1, 2);
+  }
+  return null;
+}
+
+// Folder name, linked to the folder, in the Remarks cell next to the Folder ID
+function showFolderName_(idCell, folder) {
+  const name = "📁 " + folder.getName();
+  const remark = idCell.offset(0, 1);
+  if (remark.getValue() == name) return;
+  remark.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(name).setLinkUrl(folder.getUrl()).build());
 }
 
 // to call Folder Picker
 function launchFolderPicker_() {
-  ensureEditorTrigger_();
+  ensureCheckboxTrigger_();
   FP_showFolderPicker(setAttachmentFolderId_);
 }
 
 // Check and show mail quota
 function checkMailQuota_() {
-  ensureEditorTrigger_();
+  ensureCheckboxTrigger_();
   let ss = SpreadsheetApp.getActiveSpreadsheet();
   let emailQuotaRemaining = MailApp.getRemainingDailyQuota();
   updateDashboard_(ss, {"quota": emailQuotaRemaining});
@@ -591,7 +626,7 @@ function initializeSheets_() {
   let currentUser = Session.getActiveUser().getEmail();
   let ui = SpreadsheetApp.getUi();
   let ss = SpreadsheetApp.getActiveSpreadsheet();
-  ensureEditorTrigger_();
+  ensureCheckboxTrigger_();
 
   // To setup dashboard with default content
   const defaults = {
@@ -652,10 +687,11 @@ function initializeSheets_() {
         [ "Settings", "Values", "Remarks" ],
         [ "Cc", "", "comma-separated list of email addresses" ],
         [ "Bcc", "", "comma-separated list of email addresses" ],
-        [ "Folder ID", "1TLhS8KsSIBbmR9rTYQ-dCeB-hFTQm9da", "ID of template folder, required for attachment" ],
+        [ "Folder ID", "1TLhS8KsSIBbmR9rTYQ-dCeB-hFTQm9da", "Folder with attachments and image files" ],
+        [ "Choose folder", false, "" ],
         [ "Send as", "", "The name to show as sender" ],
         [ "Reply to", "", "Email address to receive user reply" ],
-        [ "No reply", false, "No reply: TRUE or FALSE" ]
+        [ "No reply", false, "Tick to send from a no-reply address (Google Workspace only)" ]
       ],
       format: {
         "border": true,
@@ -700,6 +736,9 @@ function initializeSheets_() {
       sheet.getRange(1, 2, data.length, 1).setHorizontalAlignment("center");
     } else if (sheetName == "Datasheet") {
       sheet.getRange("A:F").setBackground("#fffdd0");
+    } else if (sheetName == "Settings") {
+      settingCell_(sheet, FOLDER_PICK_LABEL_).insertCheckboxes(); // ticking it opens the folder picker
+      settingCell_(sheet, "No reply").insertCheckboxes();
     } else if (sheetName == "Template1") {
       sheet.getRange("B3").insertCheckboxes(); // ticking it opens the template editor
     }

@@ -9,7 +9,7 @@ const TE_SYSTEM_SHEETS_ = ["Dashboard", "Usage", "Settings", "Datasheet"];
 const TE_CONTROL_COLUMNS_ = ["toSend", "done", "template", "attachmentList", "subfolder"];
 
 function showTemplateEditor_() {
-  ensureEditorTrigger_();
+  ensureCheckboxTrigger_();
   const html = HtmlService.createHtmlOutputFromFile("TemplateEditor")
     .setWidth(1100)
     .setHeight(720);
@@ -86,44 +86,62 @@ function TE_openPreview() {
 }
 
 
-// [2026-12-01] Checkbox in B3 of a template sheet opens the editor.
+// [2026-12-01] Checkboxes that open a dialog:
+//   B3 of a template sheet       -> template editor
+//   "Choose folder" in Settings  -> folder picker
 // A simple onEdit trigger cannot open a dialog, so an installable trigger is added
 // for the user the first time they use the menu (it needs their authorization).
-const TE_LAUNCH_CELL_ = "B3";
-const TE_TRIGGER_HANDLER_ = "onTemplateCheckbox_";
+const CHECKBOX_HANDLER_ = "onCheckboxEdit_";
+const OLD_CHECKBOX_HANDLERS_ = ["onTemplateCheckbox_"]; // from earlier dev builds
 
-function ensureEditorTrigger_() {
+function ensureCheckboxTrigger_() {
   try {
-    const exists = ScriptApp.getProjectTriggers().some(t =>
-      t.getHandlerFunction() == TE_TRIGGER_HANDLER_ && t.getEventType() == ScriptApp.EventType.ON_EDIT);
+    const triggers = ScriptApp.getProjectTriggers();
+    triggers.filter(t => OLD_CHECKBOX_HANDLERS_.indexOf(t.getHandlerFunction()) != -1)
+      .forEach(t => ScriptApp.deleteTrigger(t));
+    const exists = triggers.some(t =>
+      t.getHandlerFunction() == CHECKBOX_HANDLER_ && t.getEventType() == ScriptApp.EventType.ON_EDIT);
     if (!exists) {
-      ScriptApp.newTrigger(TE_TRIGGER_HANDLER_).forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet()).onEdit().create();
+      ScriptApp.newTrigger(CHECKBOX_HANDLER_).forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet()).onEdit().create();
     }
   } catch (err) {
-    Logger.log("Editor checkbox trigger not set: " + err.message);
+    Logger.log("Checkbox trigger not set: " + err.message);
   }
 }
 
-function isLaunchCheck_(e) {
-  return !!(e && e.range && e.range.getA1Notation() == TE_LAUNCH_CELL_
-    && String(e.value).toUpperCase() == "TRUE" && isTemplateSheet_(e.range.getSheet()));
+// Which dialog a ticked checkbox opens, or null
+function checkboxAction_(e) {
+  if (!e || !e.range || String(e.value).toUpperCase() != "TRUE") return null;
+  const sheet = e.range.getSheet();
+  const a1 = e.range.getA1Notation();
+  if (a1 == "B3" && isTemplateSheet_(sheet)) return "editor";
+  if (sheet.getName() == "Settings") {
+    const pick = settingCell_(sheet, FOLDER_PICK_LABEL_);
+    if (pick && pick.getA1Notation() == a1) return "folder";
+  }
+  return null;
 }
 
-// Installable trigger: clear the checkbox at once (so it works like a button), then open the editor
-function onTemplateCheckbox_(e) {
-  if (!isLaunchCheck_(e)) return;
+// Installable trigger: clear the checkbox at once (so it works like a button), then open the dialog
+function onCheckboxEdit_(e) {
+  const action = checkboxAction_(e);
+  if (!action) return;
   e.range.setValue(false);
-  e.range.getSheet().activate();
-  showTemplateEditor_();
+  if (action == "editor") {
+    e.range.getSheet().activate();
+    showTemplateEditor_();
+  } else {
+    launchFolderPicker_();
+  }
 }
 
 // Simple trigger: if the box is still ticked a few seconds later, the installable trigger
 // is not set up for this user yet, so explain how to turn it on.
 function onEdit(e) {
-  if (!isLaunchCheck_(e)) return;
+  if (!checkboxAction_(e)) return;
   Utilities.sleep(5000);
   if (e.range.getValue() === true) {
     e.range.setValue(false);
-    e.source.toast("Open ✏️ Edit Template from the Mail Merge menu once. After that, this checkbox opens the editor.", "Template editor", 10);
+    e.source.toast("Use any item in the Mail Merge menu once. After that, this checkbox opens its window.", "Checkbox not ready", 10);
   }
 }
