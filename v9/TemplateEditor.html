@@ -8,10 +8,14 @@
     <style>
       /* v9 frost theme, tightened (same as the preview dialog) */
       * { box-sizing: border-box; }
+      /* [2026-12-01] Fill the dialog: Google shrinks it in small windows, so nothing has a fixed height
+         and the status and confirm bars always stay visible below the editor */
+      html, body { height: 100%; }
       body {
         margin: 0; padding: 6px; color: #1a2e44;
         font: 13px/1.35 Arial, Helvetica, sans-serif;
         background: linear-gradient(135deg, #e0f7fa, #f0f4f8);
+        display: flex; flex-direction: column;
       }
       .panel {
         background: rgba(255, 255, 255, 0.85); border: 1px solid #b3e5fc; border-radius: 5px;
@@ -34,9 +38,9 @@
       button.secondary:hover:not(:disabled) { background: #e0f7fa; }
       :focus-visible { outline: 2px solid #0288d1; outline-offset: 1px; }
 
-      .main { display: flex; gap: 6px; }
-      #editor { flex: 1; min-width: 0; }
-      .fields { width: 190px; height: 560px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+      .main { display: flex; gap: 6px; flex: 1; min-height: 0; }
+      #editor { flex: 1; min-width: 0; height: 100%; }
+      .fields { width: 190px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
       .fields .hint { padding: 5px 8px; font-weight: bold; color: #455a64; border-bottom: 1px solid #b3e5fc; }
       #fieldList { flex: 1; overflow-y: auto; }
       .field {
@@ -56,6 +60,7 @@
       #confirmBar button { height: 22px; margin-left: 6px; }
 
       /* Insertion target: the field list inserts into whichever box is outlined */
+      .bar, #status, #confirmBar { flex-shrink: 0; }
       #subject.target { border-color: #0288d1; box-shadow: 0 0 0 1px #0288d1; }
 
       /* Merge fields in the editor: «Name», styled like the email tags in the preview */
@@ -271,7 +276,7 @@
 
         editor = new toastui.Editor({
           el: $("editor"),
-          height: "560px",
+          height: "100%",
           initialEditType: "wysiwyg",
           previewStyle: "tab",
           usageStatistics: false,
