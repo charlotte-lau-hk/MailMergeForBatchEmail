@@ -22,6 +22,7 @@
       li { padding: 3px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       #folders li { color: #0288d1; cursor: pointer; }
       #folders li:hover { color: #01579b; background: #e0f7fa; }
+      #folders li.shortcut::after { content: " \2197"; color: #78909c; }
       li.note { color: #78909c; font-style: italic; cursor: default; }
       #folders li.note:hover { background: none; }
       .bar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
@@ -93,8 +94,9 @@
             if (mine !== request) return;
             el("status").textContent = "";
             el("pick").disabled = false;
-            el("folders").replaceChildren(...(data.folders.length ? data.folders.map(([id, name]) => {
+            el("folders").replaceChildren(...(data.folders.length ? data.folders.map(([id, name, shortcut]) => {
               const li = item(name);
+              if (shortcut) { li.classList.add("shortcut"); li.title = "Shortcut"; }
               li.tabIndex = 0;
               const go = () => { path.push({ id: id, name: name }); open(); };
               li.addEventListener("click", go);
