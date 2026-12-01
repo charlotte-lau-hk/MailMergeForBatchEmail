@@ -140,7 +140,12 @@
           .replace(/ {2,}\n/g, "<br>\n");
       }
       // After the editor: remove its internal widget syntax ($$widget0 {{Field}}$$) and the table marker
-      function cleanMarkdown(md) { return md.replace(/\$\$widget\d+ ([\s\S]*?)\$\$/g, "$1").split(ZW).join(""); }
+      // [2026-12-01] Extra blank lines (an empty line after a table, for example) would collapse in Markdown,
+      // so each one is kept as a <br> line, the form the editor uses for empty lines elsewhere.
+      function cleanMarkdown(md) {
+        return md.replace(/\$\$widget\d+ ([\s\S]*?)\$\$/g, "$1").split(ZW).join("")
+          .replace(/\n{3,}/g, (run) => "\n\n" + "<br>\n".repeat(run.length - 2));
+      }
 
       function setTarget(target) {
         state.lastFocus = target;
