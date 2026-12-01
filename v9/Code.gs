@@ -2,7 +2,7 @@
 /*******************************************************
  * Mail Merge for Batch Email (v10.0.0)
  * Maintained by Charlotte Lau
- * Last Update: 2026-11-29 (template editor, {{Field}} placeholders, shared email builder)
+ * Last Update: 2026-12-01 (template editor, {{Field}} placeholders, sheet buttons, shared email builder)
  * GitHub: https://github.com/charlotte-lau-hk/MailMergeForBatchEmail
  * Features: Rich-text, inline images, QR codes, attachments, multiple templates,
  *   auto-rerun, AI template suggestions, dynamic email preview
