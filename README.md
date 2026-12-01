@@ -3,14 +3,33 @@
 A Google Apps Script to send batch emails with rich-text, inline images, QR codes, attachments, and dynamic previews, integrated with Google Sheets and Drive.  
 **(Click [this direct link](https://syclau.hk/mailmerge) to make a copy of the pre-configured Google Sheets file with the scripts)**
 
-[![Version](https://img.shields.io/badge/version-10.0.0-F1C40F)](https://syclau.hk/mailmerge)  
+[![Version](https://img.shields.io/badge/version-10.0.1-F1C40F)](https://syclau.hk/mailmerge)  
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Charlotte%20Lau-0288D1?logo=linkedin)](https://www.linkedin.com/in/charlotte-lau-hk/)  
 [![Website](https://img.shields.io/badge/Website-syclau.hk-D81B60)](https://www.syclau.hk)  
-*Last Updated: 2026-12-01 (v10.0.0)*
+*Last Updated: 2026-12-01 (v10.0.1)*
 
 ## Overview
 
 `MailMergeForBatchEmail` is a powerful tool for sending personalized batch emails using Google Sheets as a data source and Google Drive for attachments. It supports rich-text email bodies (via Markdown), inline images, QR codes, and attachments from a selected folder. The script includes a dynamic folder picker, email preview with navigation, and automatic rerun for large batches, making it ideal for educators, administrators, or anyone needing to send customized emails in bulk.
+
+## Screenshots
+
+| Template editor | Preview |
+|---|---|
+| ![Template editor with merge fields listed on the right](docs/images/template-editor.png) | ![Preview of a merged email with a table, a QR code and attachments](docs/images/preview.png) |
+
+| Folder picker |
+|---|
+| ![Folder picker with folders and files](docs/images/folder-picker.png) |
+
+## What’s New in v10.0.1
+
+- **Dialogs Fit the Window**: The template editor and folder picker fill the dialog, so the message bar stays visible and there is no empty space under the lists.
+- **Empty Lines Kept**: An empty line added in the editor (also after a table, and when switching to the Markdown tab) is kept and gives one empty line in the email.
+- **Table Borders**: Tables in emails and in the preview have borders.
+- **Folder Shortcuts in the Picker**: Shortcuts to folders are listed with the folders and can be opened.
+- **Clearer Preview Position**: The preview shows the sheet row and the position in the list, for example "Row 3 · #2 of 2".
+- **Button Icon**: The sheet buttons show a click icon; buttons in existing copies are updated when the file is opened.
 
 ## What’s New in v10.0
 
@@ -148,6 +167,9 @@ When editing the `Datasheet`:
 - **Markdown Support**: Limited to features supported by Showdown v2.1.0 (e.g., tables, strikethrough).
 - **Template Editor**: Needs internet access to load Toast UI Editor; pasted images are not kept (use an `imgfile` or `imglink` field instead). Fields in the Subject box and inside tables are shown as `{{Field}}` text rather than chips; they are merged the same way.
 - **Shortcuts**: The folder picker follows shortcuts to folders, but shortcuts inside the attachment folder are not followed when sending; put the actual files and subfolders there.
+
+## Troubleshooting
+- **A dialog stays empty or shows "PERMISSION_DENIED"**: This happens when the browser is signed in to more than one Google account and the file is opened with an account that is not the browser's first (default) account. Open the file in a window signed in to one Google account only, for example an incognito window.
 
 ## Usage Scenarios
 - Send personalized exam results to students with attached PDFs and QR codes for verification.
