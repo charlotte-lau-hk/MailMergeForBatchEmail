@@ -142,9 +142,9 @@
       // After the editor: remove its internal widget syntax ($$widget0 {{Field}}$$) and the table marker
       // [2026-12-01] Extra blank lines (an empty line after a table, for example) would collapse in Markdown,
       // so each one is kept as a <br> line, the form the editor uses for empty lines elsewhere.
+      function keepBlankLines(md) { return md.replace(/\n{3,}/g, (run) => "\n\n" + "<br>\n".repeat(run.length - 2)); }
       function cleanMarkdown(md) {
-        return md.replace(/\$\$widget\d+ ([\s\S]*?)\$\$/g, "$1").split(ZW).join("")
-          .replace(/\n{3,}/g, (run) => "\n\n" + "<br>\n".repeat(run.length - 2));
+        return keepBlankLines(md.replace(/\$\$widget\d+ ([\s\S]*?)\$\$/g, "$1").split(ZW).join(""));
       }
 
       function setTarget(target) {
@@ -296,6 +296,14 @@
         });
         editor.on("change", () => { if (!state.loading) setDirty(true); });
         editor.on("focus", () => setTarget("body"));
+        // [2026-12-01] On switching to the Markdown tab, keep empty lines as <br> lines;
+        // as plain blank lines they would be lost when switching back
+        editor.on("changeMode", (mode) => {
+          if (mode !== "markdown") return;
+          const md = editor.getMarkdown();
+          const kept = keepBlankLines(md);
+          if (kept !== md) editor.setMarkdown(kept, false);
+        });
         $("subject").addEventListener("focus", () => setTarget("subject"));
         $("subject").addEventListener("input", () => setDirty(true));
         document.addEventListener("mousedown", (ev) => {
