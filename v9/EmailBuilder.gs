@@ -200,7 +200,7 @@ function buildEmail_(rowData, ctx) {
   if (typeof template.subject == "string") out.subject = fillTemplate_(template.subject, rowData, false);
   if (typeof template.body == "string") out.markdown = fillTemplate_(template.body, rowData, true);
   if (ctx.converter) {
-    out.htmlBody = ctx.converter.makeHtml(out.markdown);
+    out.htmlBody = styleTables_(ctx.converter.makeHtml(out.markdown));
     out.plainBody = htmlToPlainText_(out.htmlBody);
   }
   return out;
@@ -212,5 +212,21 @@ function embedInlineImages_(text, inlineImages) {
     const blob = inlineImages[key];
     if (!blob) return match;
     return "<img src='data:" + blob.getContentType() + ";base64," + Utilities.base64Encode(blob.getBytes()) + "'>";
+  });
+}
+
+// [2026-12-01] Tables get inline borders: email clients show a bare <table> without lines,
+// and only inline styles are kept reliably by Gmail and Outlook.
+const TABLE_STYLES_ = {
+  table: "border-collapse: collapse; margin: 6px 0;",
+  th: "border: 1px solid #b0bec5; padding: 4px 10px; background: #eceff1;",
+  td: "border: 1px solid #b0bec5; padding: 4px 10px;"
+};
+function styleTables_(html) {
+  return html.replace(/<(table|th|td)\b([^>]*)>/g, (tag, name, attrs) => {
+    const style = TABLE_STYLES_[name];
+    // Keep Showdown's own style (column alignment) after ours, so alignment still applies
+    if (/\sstyle="/.test(attrs)) return "<" + name + attrs.replace(/\sstyle="/, ' style="' + style + " ") + ">";
+    return "<" + name + attrs + ' style="' + style + '">';
   });
 }

@@ -17,7 +17,7 @@ A Google Apps Script to send batch emails with rich-text, inline images, QR code
 v10 is a new file with its own link. Copies made from v9 keep working; to use v10, make a new copy and move your data and templates into it.
 
 - **Template Editor**: Edit a template's subject and body in a rich-text editor (Toast UI Editor). Merge fields are listed on the side; click one to insert it, and click a field in the template to remove it. Open it with the **Edit Template** button on each template sheet or from the menu. The template is still saved as Markdown in the sheet.
-- **Simpler Placeholders**: Write fields as `{{Field}}`. The older `${"Field"}` style still works; the editor shows it as `{{Field}}` and saves it that way.
+- **Simpler Placeholders**: Write fields as `{{Field}}`. Templates in the older `${"Field"}` style still work without changes; opening and saving one in the template editor converts it to `{{Field}}`.
 - **Sheet Buttons**: **Edit Template** (cell B3 of each template sheet) and **Choose Folder** (next to Folder ID in Settings). Buttons that are moved or deleted are put back the next time the file is opened.
 - **Folder Name Shown**: After a folder is chosen, or when emails are previewed or sent, the Remarks cell next to Folder ID shows the folder's name as a link.
 - **Preview and Dialogs**: A loading indicator while data loads, sheet row numbers in the preview, and the v9 look in all dialogs, without jQuery. Email content in the preview runs in a sandbox.
@@ -146,7 +146,8 @@ When editing the `Datasheet`:
 - **Quotas and Runtime Reference**: See [Google’s Quotas Page](https://developers.google.com/apps-script/guides/services/quotas) for details on mail quotas and script runtime limits.
 - **Attachments**: Files must exist in the selected folder; missing files are skipped with an error logged.
 - **Markdown Support**: Limited to features supported by Showdown v2.1.0 (e.g., tables, strikethrough).
-- **Template Editor**: Needs internet access to load Toast UI Editor; pasted images are not kept (use an `imgfile` or `imglink` field instead).
+- **Template Editor**: Needs internet access to load Toast UI Editor; pasted images are not kept (use an `imgfile` or `imglink` field instead). Fields in the Subject box and inside tables are shown as `{{Field}}` text rather than chips; they are merged the same way.
+- **Shortcuts**: The folder picker follows shortcuts to folders, but shortcuts inside the attachment folder are not followed when sending; put the actual files and subfolders there.
 
 ## Usage Scenarios
 - Send personalized exam results to students with attached PDFs and QR codes for verification.
