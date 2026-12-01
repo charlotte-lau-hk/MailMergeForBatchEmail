@@ -2,101 +2,111 @@
 <html>
   <head>
     <base target="_top">
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/showdown/2.1.0/showdown.min.js"></script>
-    <!--<link rel="stylesheet" href="https://ssl.gstatic.com/docs/script/css/add-ons1.css">-->
     <script>
-      // Scoped state
+      // [2026-11-30] Plain JavaScript (no jQuery)
       const state = {
         cache: {},
         inflight: {}, // rowNum -> callbacks waiting for a request already sent
         list: [],
-        idx: 0,
-        converter: new showdown.Converter({ tables: true, underline: true })
+        idx: 0
+      };
+      const el = (id) => document.getElementById(id);
+
+      // Build an element; text is always set as text, never as HTML
+      function make(tag, text, attrs) {
+        const node = document.createElement(tag);
+        if (text !== undefined && text !== null) node.textContent = text;
+        Object.entries(attrs || {}).forEach(([k, v]) => node.setAttribute(k, v));
+        return node;
       }
-      // On page load
-      $(document).ready(function() {
-        $("#nav").hide();
-        $("input[type=button]").prop("disabled", true);
-        $("#list").on("change", function() {
-          let $opt = $("#list option:selected");
-          goRecord($opt.val(), 0);
-        });
+      function link(text, url) {
+        return url ? make("a", text, { href: url, target: "_blank" }) : make("span", text);
+      }
+
+      document.addEventListener("DOMContentLoaded", () => {
+        el("nav").hidden = true;
+        el("list").addEventListener("change", () => goRecord(0, Number(el("list").value)));
         google.script.run
-          .withSuccessHandler(function(data) {
+          .withSuccessHandler((data) => {
             state.list = data["list"];
             state.idx = 0;
             if (data["first"] && state.list.length > 0) {
               state.cache[state.list[0]] = data["first"]; // first record comes with setup
             }
-            delete data["first"];
             showData(data);
             if (state.list.length > 0) {
-              $("#list").html(state.list.map((num, idx) => "<option value='" + idx + "'>" + num + "</option>").join(""));
+              // Sheet row numbers, as in the Done? column and the pre-send check
+              el("list").replaceChildren(...state.list.map((num, idx) => {
+                const opt = make("option", String(num + 1));
+                opt.value = idx;
+                return opt;
+              }));
+              el("count").textContent = "of " + state.list.length;
               loadRecord();
             } else {
-              showError("No record to send, and thus no preview.");
+              showError("No rows to send, so there is nothing to preview.");
             }
           })
-          .withFailureHandler(function(err) {
-            showError(err.message);
-          })
+          .withFailureHandler((err) => showError(err.message))
           .setupPreview();
       });
-      
-      function showMessage(mesg) {
-        $("#mesg").text(mesg).removeClass("err");
-      }
 
-      function showError(errMesg) {
-        $("#mesg").text(errMesg).addClass("err");    
+      function showMessage(text) {
+        el("mesg").classList.remove("err");
+        el("mesg").textContent = text;
+      }
+      function showError(text) {
+        el("mesg").classList.add("err");
+        el("mesg").textContent = text;
+      }
+      function showLoading(text) {
+        el("mesg").classList.remove("err");
+        el("mesg").replaceChildren(make("span", null, { class: "spin" }), document.createTextNode(text));
       }
 
       function showData(obj) {
-        if ((obj["list"] !== undefined) && (obj["list"].length==0)) {
-          showMessage("No emails to preview.");
-          return;
+        if (obj.folderInfo !== undefined) {
+          const f = obj.folderInfo;
+          el("data_folderInfo").replaceChildren(link(f.name, f.id ? "https://drive.google.com/drive/folders/" + f.id : null));
         }
-        for (let [key, val] of Object.entries(obj)) {
-          let $element = $("#data_"+key);
-          if ($element.length) {
-            if (["folderInfo", "subfolderInfo"].includes(key)) {
-              val = "📁 "
-                    + (val["id"] ? "<a href='https://drive.google.com/drive/folders/" + val["id"]  + "' target='_blank'>" : "")
-                    + val["name"]
-                    + (val["id"] ? "</a>" : "");
-            } else if (["to", "ccList", "bccList"].includes(key)) {
-              val = val.split(",").map(s => "<span class='email'>"+s.trim()+"</span>").join("");
-            } else if (key === "body") {
-              val = state.converter.makeHtml(val);
-              // Write to iframe
-              const iframe = $element[0]; // Get the raw iframe element
-              const doc = iframe.contentDocument || iframe.contentWindow.document;
-              doc.open();
-              doc.write(`
-                <!DOCTYPE html>
-                <html>
-                  <head>
-                    <style>
-                      body { margin: 0; padding: 6px; font-family: Arial, sans-serif; font-size: 13px; line-height: 1.4; color: #1e293b; }
-                      p { margin: 0 0 10px 0; }
-                    </style>
-                  </head>
-                  <body>${val}</body>
-                </html>
-              `);
-              doc.close();
-            } else if (key === "attachments") {
-              val = val.map(item => "<div>📄 "
-                                    + (item.id ? "<a href='https://drive.google.com/file/d/" + item.id + "/view' target='_blank'>" : "" )
-                                    + item.name
-                                    + (item.id ? "</a>" : "")
-                                    +"</div>").join("");
-            }
-            $element.html(val);
-          }
+        if (obj.subfolderInfo !== undefined) {
+          const f = obj.subfolderInfo;
+          el("data_subfolderInfo").replaceChildren(link(f.name, f.id ? "https://drive.google.com/drive/folders/" + f.id : null));
+        }
+        ["to", "ccList", "bccList"].forEach(key => {
+          if (obj[key] === undefined) return;
+          const list = String(obj[key]).split(",").map(s => s.trim()).filter(s => s !== "");
+          el("data_" + key).replaceChildren(...list.map(s => make("span", s, { class: "email" })));
+        });
+        if (obj.template !== undefined) el("data_template").textContent = obj.template;
+        if (obj.subject !== undefined) el("data_subject").textContent = obj.subject;
+        if (obj.attachments !== undefined) {
+          el("data_attachments").replaceChildren(...obj.attachments.map(a =>
+            make("div").appendChild(link(a.name, a.id ? "https://drive.google.com/file/d/" + a.id + "/view" : null)).parentNode));
+        }
+        if (obj.body !== undefined) {
+          // The body is HTML made on the server from the template
+          writeFrame("<style>body{margin:0;padding:6px 8px;font-family:Arial,sans-serif;font-size:13px;line-height:1.4;color:#1e293b}"
+                     + "p{margin:0 0 10px 0}img{max-width:100%}</style>", obj.body);
         }
       }
+
+      // [2026-11-30] The body is shown in a sandboxed frame: scripts in the data cannot run,
+      // and the frame cannot reach this dialog. Links open in a new tab.
+      function writeFrame(head, bodyHtml) {
+        el("data_body").srcdoc = "<!DOCTYPE html><html><head><meta charset='utf-8'><base target='_blank'>"
+          + head + "</head><body>" + bodyHtml + "</body></html>";
+      }
+
+      // Simple content in the email area (loading, errors)
+      function writeBody(html) {
+        writeFrame("<style>body{font-family:Arial,sans-serif;font-size:13px;padding:6px 8px;color:#01579b}"
+                   + ".spin{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;border:2px solid #b3e5fc;"
+                   + "border-top-color:#0288d1;border-radius:50%;animation:r .8s linear infinite}"
+                   + "@keyframes r{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}</style>",
+                   html);
+      }
+      const escapeHtml = (s) => make("div", s).innerHTML;
 
       // Get a record from the cache, from a request already in flight, or from the server
       function fetchRow(rowNum, onDone, onFail) {
@@ -112,12 +122,12 @@
         google.script.run
           .withSuccessHandler((response) => {
             state.cache[rowNum] = response;
-            let waiting = state.inflight[rowNum];
+            const waiting = state.inflight[rowNum];
             delete state.inflight[rowNum];
             waiting.forEach(w => w.onDone(response));
           })
           .withFailureHandler((err) => {
-            let waiting = state.inflight[rowNum];
+            const waiting = state.inflight[rowNum];
             delete state.inflight[rowNum];
             waiting.forEach(w => w.onFail(err));
           })
@@ -127,303 +137,155 @@
       // Load the next few records (and the previous one) in the background
       function prefetch() {
         [1, 2, 3, -1].forEach(offset => {
-          let i = state.idx + offset;
-          if (i >= 0 && i < state.list.length) {
-            fetchRow(state.list[i], () => {}, () => {});
-          }
+          const i = state.idx + offset;
+          if (i >= 0 && i < state.list.length) fetchRow(state.list[i], () => {}, () => {});
         });
-      }
-
-      // Write simple content into the email body area
-      function writeBody(html) {
-        const iframe = $("#data_body")[0];
-        if (iframe) {
-          const doc = iframe.contentDocument || iframe.contentWindow.document;
-          doc.open();
-          doc.write("<html><body style='font-family: Arial, sans-serif; font-size: 13px; padding: 6px;'>" + html + "</body></html>");
-          doc.close();
-        }
       }
 
       function loadRecord() {
         const rowNum = state.list[state.idx];
-        function displayMailContent(data) {
-          if (state.list[state.idx] !== rowNum) return; // user has moved to another record
+        const isCurrent = () => state.list[state.idx] === rowNum; // the user may have moved on
+
+        el("btnFirst").disabled = el("btnPrev").disabled = (state.idx === 0);
+        el("btnNext").disabled = el("btnLast").disabled = (state.idx === state.list.length - 1);
+        document.querySelectorAll(".local:not(#data_body)").forEach(node => node.replaceChildren());
+        writeBody("<span class='spin'></span>Loading…");
+        showLoading("Loading row " + (rowNum + 1) + "…");
+
+        fetchRow(rowNum, (data) => {
+          if (!isCurrent()) return;
           showData(data);
-          showMessage("Record #" + rowNum + " loaded.");
-          $("#nav").show();
+          if (data.problem) {
+            // Same check as sending: say clearly that this row would be skipped
+            showError("Row " + (rowNum + 1) + " will be skipped when sending: " + data.problem);
+          } else {
+            showMessage("");
+          }
+          el("nav").hidden = false;
           prefetch();
-        }
-
-        $("#btnFirst, #btnPrev").prop("disabled", state.idx === 0);
-        $("#btnNext, #btnLast").prop("disabled", state.idx === state.list.length - 1);
-        showMessage("Loading record #" + state.list[state.idx]);
-        // Clear all .local elements except iframe
-        $(".local").not("#data_body").empty();
-
-        writeBody("Loading. Please wait.");
-        
-        fetchRow(rowNum, displayMailContent, (err) => {
-          if (state.list[state.idx] !== rowNum) return;
-          // [2026-11-28] Show the error in the email area too, so it does not look stuck
-          showError("Record #" + rowNum + " cannot be previewed: " + err.message);
-          writeBody("<p style='color:#b91c1c'><b>This record cannot be previewed.</b></p>"
-                    + "<p>" + $("<div>").text(err.message).html() + "</p>"
+        }, (err) => {
+          if (!isCurrent()) return;
+          showError("Row " + (rowNum + 1) + " cannot be previewed: " + err.message);
+          writeBody("<p style='color:#c5221f'><b>This row cannot be previewed.</b></p>"
+                    + "<p>" + escapeHtml(err.message) + "</p>"
                     + "<p>Check the template and the data in this row. "
                     + "When sending, this row will be skipped and the error written in its Done? cell.</p>");
-          $("#nav").show();
+          el("nav").hidden = false;
         });
       }
 
       function goRecord(delta, pos = state.idx) {
         state.idx = Math.max(0, Math.min(pos + delta, state.list.length - 1));
-        $("#list").val(state.idx);
+        el("list").value = state.idx;
         loadRecord();
       }
     </script>
     <style>
-      /* Reset and Frost Theme Base */
+      /* v9 frost theme, tightened (v10) */
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
       body {
-        margin: 0;
-        padding: 10px;
-        font-family: 'Arial', 'Helvetica', sans-serif;
+        margin: 0; padding: 6px;
+        font: 13px/1.35 Arial, Helvetica, sans-serif; color: #1a2e44;
         background: linear-gradient(135deg, #e0f7fa, #f0f4f8);
-        color: #1a2e44;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        font-size: 13px;
+        display: flex; flex-direction: column; gap: 6px;
       }
+      a { color: #0288d1; text-decoration: none; }
+      a:hover { color: #01579b; text-decoration: underline; }
 
-      /* Message Bar */
+      /* Message bar */
       #mesg {
-        background-color: #fafefe;
-        padding: 6px 10px;
-        border-radius: 4px;
-        font-size: 12px;
-        text-align: left;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-        border: 2px solid #b3e5fc;
-        color: #01579b;
+        padding: 4px 8px; min-height: 26px; font-size: 12px; color: #01579b;
+        background: #fafefe; border: 1px solid #b3e5fc; border-radius: 4px;
       }
-      #mesg.err {
-        background-color: #ffebee;
-        color: #c0392b;
-        border-color: #ef9a9a;
-      }
+      #mesg.err { color: #c0392b; background: #ffebee; border-color: #ef9a9a; }
+      #mesg:empty { display: none; }
 
-      /* Container for Columns */
-      #container {
-        display: flex;
-        flex-direction: row;
-        gap: 10px;
-        flex-grow: 1;
-      }
+      /* Two columns */
+      #container { display: flex; gap: 6px; flex: 1; min-height: 0; }
+      #left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+      #right { width: 190px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; }
 
-      /* Two-Column Layout */
-      #left, #right {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-      #left {
-        width: 70%;
-      }
-      #right {
-        width: 30%;
+      /* Panels */
+      #nav, #preview, #info, #attachmentList {
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid #b3e5fc; border-radius: 5px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+        padding: 6px 8px;
       }
 
       /* Navigation */
-      #nav {
-        display: none;
-        text-align: center;
-        background: rgba(255, 255, 255, 0.9);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        padding: 6px !important;
-      }
-      #nav span.record-label {
-        color: #01579b;
-        font-size: 12px;
-      }
+      #nav { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 8px; }
+      #nav[hidden] { display: none; }
+      #nav .record-label { color: #01579b; font-size: 12px; }
       #nav input[type="button"] {
-        padding: 5px 10px;
-        border: none;
-        border-radius: 4px;
-        background-color: #4fabc9;
-        color: #ffffff;
-        cursor: pointer;
-        font-size: 12px;
-        min-width: 55px;
-        line-height: 1.4;
-        transition: background-color 0.2s ease;
+        padding: 3px 8px; font-size: 12px; line-height: 1.3;
+        color: #fff; background: #4fabc9; border: 0; border-radius: 4px; cursor: pointer;
       }
-      #nav input[type="button"]:hover {
-        background-color: #4298b5;
-      }
-      #nav input[type="button"]:disabled {
-        background-color: #b3e5fc;
-        color: #90c7e3;
-        cursor: not-allowed;
-      }
-      #nav select {
-        padding: 5px;
-        border-radius: 4px;
-        border: 1px solid #b0bec5;
-        font-size: 12px;
-        background-color: #ffffff;
-        min-width: 55px;
-        text-align: center;
-      }
+      #nav input[type="button"]:hover:not(:disabled) { background: #4298b5; }
+      #nav input[type="button"]:disabled { color: #90c7e3; background: #b3e5fc; cursor: not-allowed; }
+      #nav select { padding: 2px 4px; font-size: 12px; border: 1px solid #b0bec5; border-radius: 4px; background: #fff; }
 
-      /* Unified Pane Styling */
-      #nav, #preview, #info, #attachmentList {
-        background: rgba(255, 255, 255, 0.85);
-        padding: 10px;
-        border-radius: 6px;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-        border: 1px solid #b3e5fc;
-      }
-      .headline {
-        font-size: 14px;
-        font-weight: 600;
-        color: #00695c;
-        margin-bottom: 8px;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-      }
-
-      /* Preview Pane */
-      #preview div:not(.body-wrapper) {
-        display: flex;
-        align-items: center;
-        margin-bottom: 4px;
-        min-height: 22px;
-      }
-      #preview .body-wrapper {
-        display: flex;
-        flex-direction: column;
-      }
-      #preview .dataLabel {
-        display: inline-block;
-        width: 65px;
-        font-weight: bold;
-        color: #455a64;
-        flex-shrink: 0;
-      }
+      /* Email header and body */
+      #preview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px; }
+      #preview .row { display: flex; align-items: center; min-height: 20px; }
+      #preview .dataLabel { width: 56px; flex-shrink: 0; font-weight: bold; color: #455a64; }
       #preview .dataValue {
-        display: inline-block;
-        color: #1a2e44;
-        flex-grow: 1;
-        background-color: #f6fcff;
-        border-radius: 2px;
-        border: 1px solid #b3e5fc;
-        padding: 0 4px;
-        min-height: 20px;
-        line-height: 20px;
+        flex: 1; min-height: 20px; line-height: 18px; padding: 0 4px;
+        background: #f6fcff; border: 1px solid #b3e5fc; border-radius: 2px;
       }
       #preview .dataValue .email {
-        display: inline-block;
-        font-family: 'Courier New', Courier, monospace;
-        border: 1px solid #4dd0e1;
-        border-radius: 5px;
-        padding: 0 4px;
-        margin: 0 4px 0 0;
-        background-color: #e0f7fa;
-        color: #22486d;
-        font-weight: bold;
-        line-height: 16px;
+        display: inline-block; margin-right: 4px; padding: 0 4px; line-height: 15px;
+        font-family: "Courier New", Courier, monospace; font-weight: bold; color: #22486d;
+        background: #e0f7fa; border: 1px solid #4dd0e1; border-radius: 4px;
       }
-      #data_body {
-        background-color: #ffffff;
-        height: 400px;
-        overflow-y: auto;
-        border: 1px solid #b3e5fc;
-        border-radius: 4px;
-        flex-grow: 1;
-      }
+      #data_body { flex: 1; min-height: 160px; width: 100%; margin-top: 3px; background: #fff; border: 1px solid #b3e5fc; border-radius: 4px; }
 
-      /* Info Pane */
-      #info div {
-        display: flex;
-        flex-direction: column;
-        margin-bottom: 8px;
-      }
-      #info .dataLabel {
-        width: auto;
-        font-weight: bold;
-        color: #455a64;
-        text-decoration: underline;
-      }
-      #info .dataValue {
-        color: #1a2e44;
-        margin-top: 3px;
-      }
+      /* Side panels */
+      #info .item { display: flex; flex-direction: column; margin-bottom: 6px; }
+      #info .item:last-child { margin-bottom: 0; }
+      #info .dataLabel, #attachmentList .dataLabel { font-weight: bold; color: #455a64; text-decoration: underline; }
+      #info .dataValue { margin-top: 2px; word-break: break-word; }
+      #attachmentList { flex: 1; min-height: 0; overflow-y: auto; }
+      #data_attachments div { margin-top: 3px; word-break: break-word; }
 
-      /* Attachment List Pane */
-      #attachmentList div {
-        display: flex;
-        flex-direction: column;
+      .spin {
+        display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px;
+        border: 2px solid #b3e5fc; border-top-color: #0288d1; border-radius: 50%; animation: spin .8s linear infinite;
       }
-      #attachmentList .dataLabel {
-        font-weight: bold;
-        text-decoration: underline;
-        color: #455a64;
-        margin-bottom: 6px;
-      }
-      #data_attachments {
-        flex-grow: 1;
-      }
-      #data_attachments div {
-        display: block;
-        margin-bottom: 4px;
-      }
-
-      /* Links */
-      a {
-        color: #0288d1;
-        text-decoration: none;
-        transition: color 0.2s ease;
-      }
-      a:hover {
-        color: #01579b;
-        text-decoration: underline;
-      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+      input[type="button"]:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #0288d1; outline-offset: 1px; }
     </style>
   </head>
   <body>
-    <div id="mesg">Setting Up... Please wait...</div>
+    <div id="mesg"><span class="spin"></span>Loading…</div>
     <div id="container">
       <div id="left">
         <div id="nav">
           <input type="button" id="btnFirst" value="▐◀ First" onclick="goRecord(-Infinity)">
           <input type="button" id="btnPrev" value="◀ Prev" onclick="goRecord(-1)">
-          <span>
-            <span class="record-label">Record</span> <select id="list"></select>
-          </span>
+          <span><span class="record-label">Row</span> <select id="list"></select> <span id="count" class="record-label"></span></span>
           <input type="button" id="btnNext" value="Next ▶" onclick="goRecord(1)">
           <input type="button" id="btnLast" value="Last ▶▌" onclick="goRecord(Infinity)">
         </div>
         <div id="preview">
-          <div><span class="dataLabel">To: </span><span id="data_to" class="dataValue local"></span></div>
-          <div><span class="dataLabel">Cc: </span><span id="data_ccList" class="dataValue global"></span></div>
-          <div><span class="dataLabel">Bcc: </span><span id="data_bccList" class="dataValue global"></span></div>
-          <div><span class="dataLabel">Subject: </span><span id="data_subject" class="dataValue local"></span></div>
-          <div class="body-wrapper"><iframe id="data_body" class="dataValue local" frameborder="0"></iframe></div>  
+          <div class="row"><span class="dataLabel">To:</span><span id="data_to" class="dataValue local"></span></div>
+          <div class="row"><span class="dataLabel">Cc:</span><span id="data_ccList" class="dataValue global"></span></div>
+          <div class="row"><span class="dataLabel">Bcc:</span><span id="data_bccList" class="dataValue global"></span></div>
+          <div class="row"><span class="dataLabel">Subject:</span><span id="data_subject" class="dataValue local"></span></div>
+          <iframe id="data_body" class="local" frameborder="0" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
         </div>
       </div>
       <div id="right">
         <div id="info">
-          <div><span class="dataLabel">Template</span><span id="data_template" class="dataValue local"></span></div>
-          <div><span class="dataLabel">Folder</span><span id="data_folderInfo" class="dataValue global"></span></div>
-          <div><span class="dataLabel">Subfolder</span><span id="data_subfolderInfo" class="dataValue local"></span></div>
+          <div class="item"><span class="dataLabel">Template</span><span id="data_template" class="dataValue local"></span></div>
+          <div class="item"><span class="dataLabel">Folder</span><span id="data_folderInfo" class="dataValue global"></span></div>
+          <div class="item"><span class="dataLabel">Subfolder</span><span id="data_subfolderInfo" class="dataValue local"></span></div>
         </div>
         <div id="attachmentList">
-          <div><span class="dataLabel">Attachment(s)</span>
-            <div id="data_attachments" class="local"></div>
-          </div>
+          <span class="dataLabel">Attachment(s)</span>
+          <div id="data_attachments" class="local"></div>
         </div>
       </div>
     </div>

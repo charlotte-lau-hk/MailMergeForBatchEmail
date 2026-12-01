@@ -6,7 +6,7 @@
  */
 
 const CHECK_MAX_LISTED_ = 15;          // problems shown in the dialog
-const CHECK_TIME_LIMIT_MS_ = 240000;   // stop checking after 4 minutes
+const CHECK_TIME_LIMIT_MS_ = 180000;   // stop checking after 3 minutes
 const CHECK_MAX_RECIPIENTS_ = 50;      // Gmail limit per message (To + Cc + Bcc)
 
 function preSendCheck_(ss, settings) {
@@ -16,11 +16,22 @@ function preSendCheck_(ss, settings) {
   const addWarning = (where, text) => result.warnings.push(where + ": " + text);
 
   const dataSheet = ss.getSheetByName("Datasheet");
+  if (dataSheet.getMaxRows() < 2) return result; // header only: nothing to check
   const dataRange = dataSheet.getRange(2, 1, dataSheet.getMaxRows() - 1, dataSheet.getMaxColumns());
   const headers = dataSheet.getRange(1, 1, 1, dataSheet.getMaxColumns()).getValues()[0];
   const columnKeys = {};
-  normalizeHeaders_(headers).forEach(k => columnKeys[k] = true);
-  const objects = getRowsData_(dataSheet, dataRange);
+  const keyHeader = {};
+  normalizeHeaders_(headers).forEach((k, i) => {
+    if (k.indexOf("_blank") == 0) return;
+    if (keyHeader[k] !== undefined) {
+      addWarning("Datasheet", "columns \"" + keyHeader[k] + "\" and \"" + headers[i]
+                 + "\" have the same field name; the column on the right is used");
+    } else {
+      keyHeader[k] = String(headers[i]);
+    }
+    columnKeys[k] = true;
+  });
+  const objects = getRowsData_(dataSheet, dataRange, 1, true);
 
   // Recipients per message
   const countAddresses = (list) => (list ? String(list).split(",").filter(s => s.trim() != "").length : 0);
@@ -64,6 +75,7 @@ function preSendCheck_(ss, settings) {
 
   // Templates are checked once each
   const templateChecked = {};
+  const templateImageKeys = {};   // template name -> { imageKey: true } used in the body
   const checkTemplate = (name) => {
     if (name in templateChecked) return templateChecked[name];
     const sheet = ss.getSheetByName(name);
@@ -84,11 +96,13 @@ function preSendCheck_(ss, settings) {
     }
     const unknown = [];
     [subject, body].forEach(text => {
-      const vars = String(text).match(/\$\{\"[^\"]+\"\}/g) || [];
-      vars.forEach(v => {
-        if (!columnKeys[normalizeHeader_(v)] && unknown.indexOf(v) == -1) unknown.push(v);
+      // {{Field}} and ${"Field"} (v10)
+      findPlaceholders_(text).forEach(p => {
+        if (!columnKeys[p.key] && unknown.indexOf(p.token) == -1) unknown.push(p.token);
       });
     });
+    templateImageKeys[name] = {};
+    findPlaceholders_(String(body)).forEach(p => { if (isImageField_(p.key)) templateImageKeys[name][p.key] = true; });
     if (unknown.length > 0) {
       addWarning("Template " + name, (unknown.length == 1 ? "placeholder " : "placeholders ") + unknown.join(", ")
                  + (unknown.length == 1 ? " matches" : " match") + " no Datasheet column and will be left empty");
@@ -97,26 +111,16 @@ function preSendCheck_(ss, settings) {
     return ok;
   };
 
-  // Image links are fetched once each
-  const linkChecked = {};
-  const checkLink = (url) => {
-    if (!(url in linkChecked)) {
-      try {
-        const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
-        linkChecked[url] = (response.getResponseCode() == 200);
-      } catch (e) {
-        linkChecked[url] = false;
-      }
-    }
-    return linkChecked[url];
-  };
+  // Image links are fetched once each, with the same rules as sending (must be an image)
+  const linkCtx = { cache: newBuildCache_() };
 
   for (let i = 0; i < objects.length; i++) {
     const row = objects[i];
     if (!isMarkedToSend_(row.toSend)) continue;
     if ((typeof row.done == "string") && (row.done == "Done")) continue;
 
-    if (Date.now() - started > CHECK_TIME_LIMIT_MS_) {
+    // Stop early to leave time for sending in the same execution
+    if (Date.now() - started > CHECK_TIME_LIMIT_MS_ || timeLeftMs_() < 120000) {
       result.incomplete = true;
       break;
     }
@@ -135,14 +139,20 @@ function preSendCheck_(ss, settings) {
 
     // Folder for this row
     let rowFolder = folder;
-    if (folder && row.subfolder !== undefined && row.subfolder !== "") {
-      const sub = getSubfolder(String(row.subfolder));
+    let subfolderMissing = false;
+    if (row.subfolder !== undefined && row.subfolder !== "") {
+      const sub = folder ? getSubfolder(String(row.subfolder)) : null;
       if (sub) {
         rowFolder = sub;
       } else {
-        addWarning(where, "subfolder \"" + row.subfolder + "\" not found; the main folder will be used");
+        addError(where, "subfolder \"" + row.subfolder + "\"" + (folder ? " not found" : " needs a Folder ID in Settings"));
+        rowFolder = null;
+        subfolderMissing = true;
       }
     }
+
+    // Image fields used by this row's template (the same ones sending will use)
+    const usedImages = templateImageKeys[row.template] || {};
 
     // Attachments and image files
     const fileNames = [];
@@ -151,9 +161,11 @@ function preSendCheck_(ss, settings) {
         .forEach(n => fileNames.push({ name: n, label: "attachment" }));
     }
     for (const [key, value] of Object.entries(row)) {
-      if (key.substring(0, 7) == "imgfile" && value !== "") fileNames.push({ name: String(value), label: key });
+      if (usedImages[key] && key.toLowerCase().substring(0, 7) == "imgfile" && value !== "") {
+        fileNames.push({ name: String(value), label: key });
+      }
     }
-    if (fileNames.length > 0) {
+    if (fileNames.length > 0 && !subfolderMissing) {
       if (!rowFolder) {
         addError(where, fileNames[0].label + " \"" + fileNames[0].name + "\" needs a Folder ID in Settings");
       } else {
@@ -166,10 +178,11 @@ function preSendCheck_(ss, settings) {
       }
     }
 
-    // Image links
+    // Image links (fetched once each; must return an image)
     for (const [key, value] of Object.entries(row)) {
-      if (key.substring(0, 7) == "imglink" && value !== "" && !checkLink(String(value))) {
-        addError(where, key + " cannot be fetched");
+      if (usedImages[key] && key.toLowerCase().substring(0, 7) == "imglink" && value !== "") {
+        const img = cachedLinkImage_(linkCtx, String(value));
+        if (img.error) addError(where, key + " " + img.error);
       }
     }
   }

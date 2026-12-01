@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <!-- Toast UI Editor 3.2.2 (MIT): rich-text editing that saves Markdown -->
+    <link rel="stylesheet" href="https://uicdn.toast.com/editor/3.2.2/toastui-editor.min.css">
+    <script src="https://uicdn.toast.com/editor/3.2.2/toastui-editor-all.min.js"></script>
+    <style>
+      /* v9 frost theme, tightened (same as the preview dialog) */
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; padding: 6px; color: #1a2e44;
+        font: 13px/1.35 Arial, Helvetica, sans-serif;
+        background: linear-gradient(135deg, #e0f7fa, #f0f4f8);
+      }
+      .panel {
+        background: rgba(255, 255, 255, 0.85); border: 1px solid #b3e5fc; border-radius: 5px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); padding: 6px 8px;
+      }
+      .bar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+      .bar .dataLabel { font-weight: bold; color: #455a64; }
+      select, input[type=text] {
+        height: 26px; padding: 0 6px; font: inherit; color: #1a2e44;
+        background: #f6fcff; border: 1px solid #b3e5fc; border-radius: 3px;
+      }
+      #subject { flex: 1; }
+      button {
+        height: 26px; padding: 0 10px; font: inherit; font-size: 12px;
+        color: #fff; background: #4fabc9; border: 0; border-radius: 4px; cursor: pointer;
+      }
+      button:hover:not(:disabled) { background: #4298b5; }
+      button:disabled { color: #90c7e3; background: #b3e5fc; cursor: not-allowed; }
+      button.secondary { color: #01579b; background: #fff; border: 1px solid #b3e5fc; }
+      button.secondary:hover:not(:disabled) { background: #e0f7fa; }
+      :focus-visible { outline: 2px solid #0288d1; outline-offset: 1px; }
+
+      .main { display: flex; gap: 6px; }
+      #editor { flex: 1; min-width: 0; }
+      .fields { width: 190px; height: 560px; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+      .fields .hint { padding: 5px 8px; font-weight: bold; color: #455a64; border-bottom: 1px solid #b3e5fc; }
+      #fieldList { flex: 1; overflow-y: auto; }
+      .field {
+        display: flex; justify-content: space-between; width: 100%; height: auto; padding: 4px 8px;
+        color: #0288d1; background: none; border: 0; border-radius: 0; text-align: left; font-size: 13px;
+      }
+      .field:hover:not(:disabled) { color: #01579b; background: #e0f7fa; }
+      .field .kind { color: #455a64; font-size: 11px; }
+
+      #status { min-height: 24px; margin-top: 6px; padding: 4px 8px; font-size: 12px; color: #01579b;
+                background: #fafefe; border: 1px solid #b3e5fc; border-radius: 4px; }
+      #status:empty { display: none; }
+      #status.error { color: #c0392b; background: #ffebee; border-color: #ef9a9a; }
+      #status.ok { color: #1b5e20; background: #f1f8e9; border-color: #c5e1a5; }
+      #confirmBar { display: none; margin-top: 6px; padding: 4px 8px; font-size: 12px; color: #7a4f01;
+                    background: #fff8e1; border: 1px solid #ffe082; border-radius: 4px; }
+      #confirmBar button { height: 22px; margin-left: 6px; }
+
+      /* Insertion target: the field list inserts into whichever box is outlined */
+      #subject.target { border-color: #0288d1; box-shadow: 0 0 0 1px #0288d1; }
+
+      /* Merge fields in the editor: «Name», styled like the email tags in the preview */
+      .mm-chip {
+        display: inline-block; padding: 0 4px; line-height: 16px; white-space: nowrap;
+        color: #22486d; background: #e0f7fa; border: 1px solid #4dd0e1; border-radius: 4px;
+        cursor: pointer; user-select: none;
+      }
+      .mm-chip.image { background: #fff8e1; border-color: #ffd54f; color: #5d4037; }
+      .mm-chip .x { display: none; margin-left: 4px; font-weight: bold; color: #c0392b; }
+      .mm-chip.armed { box-shadow: 0 0 0 1px #0288d1; }
+      .mm-chip.armed .x { display: inline; }
+
+      /* Loading */
+      #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
+                 color: #01579b; background: rgba(240, 248, 252, 0.85); z-index: 10; }
+      #loading.hidden { display: none; }
+      .spin { width: 13px; height: 13px; border: 2px solid #b3e5fc; border-top-color: #0288d1;
+              border-radius: 50%; animation: spin .8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+
+      /* Editor chrome to match */
+      .toastui-editor-defaultUI { border-color: #b3e5fc; border-radius: 5px; background: #fff; }
+      .toastui-editor-defaultUI-toolbar { background: #f6fcff; border-bottom-color: #b3e5fc; }
+      .toastui-editor-contents { font-family: Arial, sans-serif; font-size: 13px; color: #1e293b; }
+    </style>
+  </head>
+  <body>
+    <div id="loading"><span class="spin"></span><span id="loadingText">Loading editor…</span></div>
+    <div class="bar panel">
+      <span class="dataLabel">Template</span>
+      <select id="templateSelect"></select>
+      <span class="dataLabel">Subject</span>
+      <input type="text" id="subject">
+      <button id="previewBtn" class="secondary">Preview</button>
+      <button id="saveBtn" disabled>Save</button>
+    </div>
+    <div class="main">
+      <div id="editor"></div>
+      <div class="fields panel">
+        <div class="hint" id="hint">Insert into body</div>
+        <div id="fieldList"></div>
+      </div>
+    </div>
+    <div id="confirmBar">
+      This template has unsaved changes.
+      <button id="discardBtn">Discard changes</button>
+      <button id="stayBtn">Stay</button>
+    </div>
+    <div id="status"></div>
+
+    <script>
+      const PLACEHOLDER_RULE = /\{\{\s*[^{}]+?\s*\}\}/;          // widget rule (no g flag)
+      const PLACEHOLDER_ALL = /\{\{\s*([^{}]+?)\s*\}\}/g;
+      const LEGACY_ALL = /\$\{"([^"]+)"\}/g;
+      const IMAGE_FIELD = /^(img\s*link|img\s*file|qr\s*data)/i;
+
+      const state = { current: null, dirty: false, loading: false, lastFocus: "body", pendingSwitch: null };
+      let editor = null;
+
+      const $ = (id) => document.getElementById(id);
+      function setStatus(text, cls) { $("status").textContent = text || ""; $("status").className = cls || ""; }
+      function setDirty(d) { state.dirty = d; $("saveBtn").disabled = !d; }
+
+      const ZW = "\u200B";
+      function showLoading(text) { $("loadingText").textContent = text; $("loading").classList.remove("hidden"); }
+      function hideLoading() { $("loading").classList.add("hidden"); }
+
+      // Before loading into the editor:
+      //  - two-space line breaks become <br>, which the editor keeps (it drops "  \n")
+      //  - fields inside table rows are not turned into chips (the editor fails on chips in tables)
+      function toEditor(md) {
+        return md.split("\n")
+          .map(line => /^\s*\|/.test(line) ? line.replace(/\{\{/g, "{" + ZW + "{") : line)
+          .join("\n")
+          .replace(/ {2,}\n/g, "<br>\n");
+      }
+      // After the editor: remove its internal widget syntax ($$widget0 {{Field}}$$) and the table marker
+      function cleanMarkdown(md) { return md.replace(/\$\$widget\d+ ([\s\S]*?)\$\$/g, "$1").split(ZW).join(""); }
+
+      function setTarget(target) {
+        state.lastFocus = target;
+        $("subject").classList.toggle("target", target === "subject");
+        $("hint").textContent = target === "subject" ? "Insert into subject" : "Insert into body";
+      }
+      function toNewSyntax(text) { return String(text).replace(LEGACY_ALL, "{{$1}}"); }
+
+      function chipFor(text) {
+        const name = text.replace(/^\{\{\s*|\s*\}\}$/g, "");
+        const chip = document.createElement("span");
+        chip.className = "mm-chip" + (IMAGE_FIELD.test(name) ? " image" : "");
+        chip.setAttribute("contenteditable", "false");
+        chip.textContent = "«" + name + "»";
+        const x = document.createElement("span");
+        x.className = "x";
+        x.textContent = "✕";
+        x.title = "Remove";
+        chip.appendChild(x);
+        chip.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (ev.target === x) {
+            removeChip(chip);
+          } else {
+            document.querySelectorAll(".mm-chip.armed").forEach(c => { if (c !== chip) c.classList.remove("armed"); });
+            chip.classList.toggle("armed");
+          }
+        });
+        return chip;
+      }
+
+      // Remove the n-th placeholder (the chip's position among all chips)
+      function removeChip(chip) {
+        // Chips in the rich-text view (the hidden Markdown view has its own copies)
+        const chips = Array.from(document.querySelectorAll("#editor .toastui-editor-ww-container .mm-chip"));
+        const index = chips.indexOf(chip);
+        if (index < 0) return;
+        // Count fields outside tables only: fields inside tables are not shown as chips
+        let n = -1;
+        const md = cleanMarkdown(editor.getMarkdown()).split("\n").map(line =>
+          /^\s*\|/.test(line) ? line : line.replace(PLACEHOLDER_ALL, (m) => (++n === index ? "" : m))
+        ).join("\n");
+        editor.setMarkdown(toEditor(md), false);
+        setDirty(true);
+      }
+
+      function insertField(label) {
+        const token = "{{" + label + "}}";
+        if (state.lastFocus === "subject") {
+          const input = $("subject");
+          const start = input.selectionStart ?? input.value.length;
+          const end = input.selectionEnd ?? start;
+          input.value = input.value.slice(0, start) + token + input.value.slice(end);
+          input.focus();
+          input.setSelectionRange(start + token.length, start + token.length);
+        } else {
+          const [from, to] = editor.getSelection();
+          editor.replaceWithWidget(from, to, token);
+          editor.focus();
+        }
+        setDirty(true);
+      }
+
+      function loadTemplate(name) {
+        showLoading("Loading " + name + "…");
+        setStatus("");
+        google.script.run
+          .withSuccessHandler((t) => {
+            state.loading = true;
+            state.current = t.name;
+            $("templateSelect").value = t.name;
+            $("subject").value = toNewSyntax(t.subject);
+            editor.setMarkdown(toEditor(toNewSyntax(t.body)), false);
+            state.loading = false;
+            setDirty(false);
+            hideLoading();
+            const notes = [];
+            if (/\$\{"[^"]+"\}/.test(t.subject + t.body)) {
+              notes.push("Older ${\"Field\"} placeholders are shown as {{Field}} and will be saved that way.");
+            }
+            // The editor cannot keep these; saving would change them
+            if (/__[^_\n]+__/.test(t.body)) {
+              notes.push("This template uses __underline__, which the editor saves as bold.");
+            }
+            if (/<(?!br\s*\/?>)[a-z][^>]*>/i.test(t.body)) {
+              notes.push("This template contains HTML, which the editor may change when saving. Use the Markdown tab to check before saving.");
+            }
+            setStatus(notes.join(" "));
+          })
+          .withFailureHandler((err) => { hideLoading(); setStatus(err.message, "error"); })
+          .TE_load(name);
+      }
+
+      function save(then) {
+        const subject = $("subject").value;
+        const body = cleanMarkdown(editor.getMarkdown());
+        $("saveBtn").disabled = true;
+        showLoading("Saving…");
+        setStatus("");
+        google.script.run
+          .withSuccessHandler((r) => {
+            hideLoading();
+            setDirty(false);
+            if (r.unknown.length > 0) {
+              setStatus("Saved. These placeholders match no Datasheet column and will be left empty: " + r.unknown.join(", "), "error");
+            } else {
+              setStatus("Saved.", "ok");
+            }
+            if (then) then();
+          })
+          .withFailureHandler((err) => { hideLoading(); setDirty(true); setStatus(err.message, "error"); })
+          .TE_save(state.current, subject, body);
+      }
+
+      function init(setup) {
+        const select = $("templateSelect");
+        setup.templates.forEach(name => {
+          const opt = document.createElement("option");
+          opt.value = name;
+          opt.textContent = name;
+          select.appendChild(opt);
+        });
+        setup.fields.forEach(f => {
+          const btn = document.createElement("button");
+          btn.className = "field";
+          btn.innerHTML = "<span></span>" + (f.image ? "<span class='kind'>image</span>" : "");
+          btn.firstChild.textContent = f.label;
+          btn.addEventListener("mousedown", (ev) => ev.preventDefault()); // keep the cursor where it is
+          btn.addEventListener("click", () => insertField(f.label));
+          $("fieldList").appendChild(btn);
+        });
+
+        editor = new toastui.Editor({
+          el: $("editor"),
+          height: "560px",
+          initialEditType: "wysiwyg",
+          previewStyle: "tab",
+          usageStatistics: false,
+          toolbarItems: [["heading", "bold", "italic", "strike"], ["hr", "quote"], ["ul", "ol"], ["table", "link"]],
+          widgetRules: [{ rule: PLACEHOLDER_RULE, toDOM: chipFor }],
+          // Pasted or dropped images would be stored inside the cell and are blocked by Gmail
+          hooks: {
+            addImageBlobHook: () => {
+              setStatus("Images cannot be pasted into a template. Put the image file name or link in an imgfile or imglink column and insert that field.", "error");
+            }
+          }
+        });
+        editor.on("change", () => { if (!state.loading) setDirty(true); });
+        editor.on("focus", () => setTarget("body"));
+        $("subject").addEventListener("focus", () => setTarget("subject"));
+        $("subject").addEventListener("input", () => setDirty(true));
+        document.addEventListener("mousedown", (ev) => {
+          if (!ev.target.closest(".mm-chip")) document.querySelectorAll(".mm-chip.armed").forEach(c => c.classList.remove("armed"));
+        });
+
+        select.addEventListener("change", () => {
+          const target = select.value;
+          if (state.dirty) {
+            select.value = state.current;
+            state.pendingSwitch = target;
+            $("confirmBar").style.display = "block";
+          } else {
+            loadTemplate(target);
+          }
+        });
+        $("discardBtn").addEventListener("click", () => {
+          $("confirmBar").style.display = "none";
+          setDirty(false);
+          loadTemplate(state.pendingSwitch);
+        });
+        $("stayBtn").addEventListener("click", () => { $("confirmBar").style.display = "none"; });
+        $("saveBtn").addEventListener("click", () => save());
+        $("previewBtn").addEventListener("click", () => {
+          const open = () => google.script.run.withFailureHandler((err) => setStatus(err.message, "error")).TE_openPreview();
+          if (state.dirty) save(open); else open();
+        });
+
+        if (setup.current) {
+          loadTemplate(setup.current);
+        } else {
+          hideLoading();
+          setStatus("No template sheets found. Run Initialize Sheets first.", "error");
+        }
+      }
+
+      if (typeof toastui === "undefined") {
+        // The editor library comes from uicdn.toast.com; without it the dialog cannot work
+        hideLoading();
+        setStatus("The editor could not be loaded (uicdn.toast.com may be blocked or offline). "
+                  + "Close this window and try again, or edit cells B1 (subject) and B2 (body) of the template sheet directly.", "error");
+        $("saveBtn").disabled = true;
+        $("previewBtn").disabled = true;
+      } else {
+        google.script.run
+          .withSuccessHandler(init)
+          .withFailureHandler((err) => { hideLoading(); setStatus(err.message, "error"); })
+          .TE_getSetup();
+      }
+    </script>
+  </body>
+</html>

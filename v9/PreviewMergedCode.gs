@@ -86,20 +86,11 @@ function previewRow(rowNum) {
   let dataRange = dataSheet.getRange(rowNum+1, 1, 1, dataSheet.getMaxColumns());
 
   // Create one JavaScript object per row of data.
-  let objects = getRowsData_(dataSheet, dataRange, 1); // columnHeadersRowIndex is 1
+  let objects = getRowsData_(dataSheet, dataRange, 1, true); // headers in row 1; displayed values
   let rowData = objects[0];
-  let row = {
-    "row": rowNum,
-    "to": rowData.emailAddressToSend,
-    "template": rowData.template,
-    "subfolderInfo": {"id": null, "name": "N/A" },
-    "attachments": []
-  };
 
-  // get list of attachments
-  let fileList = [];
   let folder = null;
-  if (folderId != "") {
+  if (folderId) {
     try {
       folder = DriveApp.getFolderById(folderId);
     } catch(e) {
@@ -107,50 +98,33 @@ function previewRow(rowNum) {
     }
   }
 
-  // [2026-11-27] Subfolder applies to attachments and imgfile, as in sending
-  if ((folder != null) && (rowData.subfolder !== undefined)) {
-    let subfolders = folder.getFoldersByName(rowData.subfolder);
-    if (subfolders.hasNext()) {
-      folder = subfolders.next();
-      row["subfolderInfo"]["name"] = rowData.subfolder;
-      row["subfolderInfo"]["id"] = folder.getId();
-    }
+  // [2026-11-30] v10: same builder and Markdown converter as sending; HTML is made here
+  let built = buildEmail_(rowData, { ss: ss, folder: folder, converter: makeConverter_() });
+  let row = {
+    "row": rowNum,
+    "to": rowData.emailAddressToSend,
+    "template": rowData.template,
+    "subfolderInfo": { "id": null, "name": "N/A" },
+    "attachments": built.attachmentInfo.map(a => ({
+      "id": a.id,
+      "name": a.problem ? a.name + " (⚠️ " + (a.problem == "not found" ? "File not found" : "Folder not set") + ")" : a.name
+    })),
+    "subject": built.subject,
+    "body": embedInlineImages_(built.htmlBody, built.inlineImages),
+    "problem": built.error
+  };
+  // [2026-11-30] Same check as sending: an invalid address is skipped
+  if (!isValidEmail_(rowData.emailAddressToSend)) {
+    row["problem"] = "invalid email address \"" + (rowData.emailAddressToSend || "") + "\"";
   }
-
-  if ((rowData.attachmentList !== undefined) && (rowData.attachmentList != "")) {
-    fileList = rowData.attachmentList.split(",").map(s => s.trim());
-    if (fileList[0].length > 0) {
-      for (let j=0; j<fileList.length; j++) {
-        if (folder != null) {
-          let files = folder.getFilesByName(fileList[j]);
-          if (files.hasNext()) {
-            let file = files.next();
-            row["attachments"].push({"id": file.getId(), "name": fileList[j]});
-          } else {
-            row["attachments"].push({"id": null, "name": fileList[j]+" (⚠️ File not found)"});
-          }
-        } else {
-          row["attachments"].push({"id": null, "name": fileList[j]+" (⚠️ Folder not found)"});
-        }
-      }
-    }
+  if (built.subfolderName) {
+    row["subfolderInfo"] = { "id": built.rowFolder.getId(), "name": built.subfolderName };
   }
-
-  // get email subject and body in markdown format
-  let templateSheet = ss.getSheetByName(row["template"]);
-  if (templateSheet) {
-    // template exists, fill in content here
-    let subjTemplate = templateSheet.getRange("B1").getValue();
-    let bodyTemplate = templateSheet.getRange("B2").getValue();
-    row["subject"] = fillInTemplateFromObject_(subjTemplate, rowData);
-    row["body"] = fillInTemplateFromObject_(bodyTemplate, rowData, { "folder": folder });
-  } else {
-    // template does not exist
-    row["template"] += "⚠️ Not found: "+row["template"];
+  if (built.error == "template not found") {
+    row["template"] = "⚠️ Not found: " + rowData.template;
     row["subject"] = "N/A";
     row["body"] = "N/A";
   }
-
   return row;
 }
 

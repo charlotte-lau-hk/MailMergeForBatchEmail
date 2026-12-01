@@ -4,71 +4,7 @@
 // Ref: https://developers.google.com/apps-script/articles/mail_merge
 //////////////////////////////////////////////////////////////////////////////////////////
 
-// Replaces markers in a template string with values define in a JavaScript data object.
-// Arguments:
-//   - template: string containing markers, for instance ${"Column name"}
-//   - data: JavaScript object with values to that will replace markers. For instance
-//           data.columnName will replace marker ${"Column name"}
-// Returns a string without markers. If no data is found to replace a marker, it is
-// simply removed.
-// [2025-03-28] Use Base64 embeddng if opts is not null
-function fillInTemplateFromObject_(template, data, opts = null) {
-  var email = template;
-  // Search for all the variables to be replaced, for instance ${"Column name"}
-  var templateVars = template.match(/\$\{\"[^\"]+\"\}/g);
-
-  if (templateVars != null) { // [2017-01-13] bug fix to avoid the case of no merge field
-    // Replace variables from the template with the actual values from the data object.
-    // If no value is available, replace with the empty string.
-    for (var i = 0; i < templateVars.length; ++i) {
-      // normalizeHeader ignores ${""} so we can call it directly here.
-      var variableHead = normalizeHeader_(templateVars[i]);
-      var variableData = data[variableHead];
-      // [2019-04-23] updated to avoid writing zero as empty string
-      variableData = (variableData === undefined)? "" : variableData;  
-      // [2022-04-21] Adding to embed image or qr code
-      // [2025-03-28] Replace deprecated substr() with substring()
-      if ( (variableHead.substring(0,7)=="imglink" ||
-            variableHead.substring(0,7)=="imgfile" ||
-            variableHead.substring(0,6)=="qrdata"
-           ) && variableData !="") {
-        if (!opts) {
-          variableData = "<img src='cid:"+variableHead+"'>";  
-        } else {
-          let folder = opts["folder"];
-          if (variableHead.substring(0,7)=="imglink") {
-            variableData = "<img src='"+variableData+"'>";  
-          } else {
-            let imgBlob = null;
-            if ((variableHead.substring(0,7)=="imgfile") && (folder != null)) {
-              let files = folder.getFilesByName(variableData);
-              if (files.hasNext()) {
-                imgBlob = files.next().getBlob().setName(variableHead);
-              }
-            } else {
-              // this case: variableHead.substring(0,6)=="qrdata"
-              // [2026-11-27] Same QR library as sending (QR API URL was removed in v9.1)
-              try {
-                imgBlob = makeQrBlob_(variableData, variableHead);
-              } catch (e) {
-                Logger.log("QR code generation failed for " + variableHead + ": " + e.message);
-              }
-            }
-            if (imgBlob) {
-              let contentType = imgBlob.getContentType();
-              let contentData = Utilities.base64Encode(imgBlob.getBytes());
-              variableData = "<img src='data:"+contentType+";base64,"+contentData+"'>";  
-            }
-          }
-        }
-      }
-      // [2026-11-28] Function replacement: "$&", "$`" and "$'" in the data are inserted as written
-      email = email.replace(templateVars[i], () => String(variableData));
-    }
-  }
-
-  return email;
-}
+// [2026-11-29] v10: template filling moved to EmailBuilder.gs (fillTemplate_, buildEmail_)
 
 // getRowsData iterates row by row in the input range and returns an array of objects.
 // Each object contains all the data for a given row, indexed by its normalized column name.
@@ -78,12 +14,15 @@ function fillInTemplateFromObject_(template, data, opts = null) {
 //   - columnHeadersRowIndex: specifies the row number where the column names are stored.
 //       This argument is optional and it defaults to the row immediately above range;
 // Returns an Array of objects.
-function getRowsData_(sheet, range, columnHeadersRowIndex) {
+// [2026-11-30] useDisplayValues: merge fields get the values as displayed in the sheet
+// (dates, percentages, number formats); To Send and Done? keep their real values.
+function getRowsData_(sheet, range, columnHeadersRowIndex, useDisplayValues) {
   columnHeadersRowIndex = columnHeadersRowIndex || range.getRowIndex() - 1;
   var numColumns = range.getEndColumn() - range.getColumn() + 1;
   var headersRange = sheet.getRange(columnHeadersRowIndex, range.getColumn(), 1, numColumns);
   var headers = headersRange.getValues()[0];
-  return getObjects_(range.getValues(), normalizeHeaders_(headers));
+  var display = useDisplayValues ? range.getDisplayValues() : null;
+  return getObjects_(range.getValues(), normalizeHeaders_(headers), display);
 }
 
 // For every row of data in data, generates an object that contains the data. Names of
@@ -91,7 +30,9 @@ function getRowsData_(sheet, range, columnHeadersRowIndex) {
 // Arguments:
 //   - data: JavaScript 2d array
 //   - keys: Array of Strings that define the property names for the objects to create
-function getObjects_(data, keys) {
+const RAW_VALUE_KEYS_ = { toSend: true, done: true };
+
+function getObjects_(data, keys, display) {
   var objects = [];
   for (var i = 0; i < data.length; ++i) {
     var object = {};
@@ -101,7 +42,7 @@ function getObjects_(data, keys) {
       if (isCellEmpty_(cellData)) {
         continue;
       }
-      object[keys[j]] = cellData;
+      object[keys[j]] = (display && !RAW_VALUE_KEYS_[keys[j]]) ? display[i][j] : cellData;
       hasData = true;
     }
     if (hasData) {
@@ -115,13 +56,11 @@ function getObjects_(data, keys) {
 // Returns an Array of normalized Strings.
 // Arguments:
 //   - headers: Array of Strings to normalize
+// [2026-11-30] One key per column (blank headers get "_blankN"), so keys stay aligned with columns
 function normalizeHeaders_(headers) {
   var keys = [];
   for (var i = 0; i < headers.length; ++i) {
-    var key = normalizeHeader_(headers[i]);
-    if (key.length > 0) {
-      keys.push(key);
-    }
+    keys.push(String(headers[i]).trim() == "" ? "_blank" + (i + 1) : normalizeHeader_(headers[i]));
   }
   return keys;
 }
@@ -139,8 +78,8 @@ function normalizeHeader_(header) {
   var key = "";
   var upperCase = false;
 
-  for (var i=0; i <header.length; ++i) {
-    var letter = header[i];
+  // [2026-11-30] Unicode letters (e.g. Chinese) are kept; characters are read as code points
+  for (var letter of String(header)) {
     if (letter == " " && key.length > 0) {
       upperCase = true;
       continue;
@@ -158,8 +97,10 @@ function normalizeHeader_(header) {
       key += letter.toLowerCase();
     }
   }
-  // [2020.03.11] If key is empty, use a dummy random string to avoice problems
-  if (key.length==0) key = "_dummy"+Math.floor(Math.random()*10000);
+  // [2026-11-30] No letters at all: a fixed key from the characters, the same on every call
+  if (key.length == 0) {
+    key = "_h" + Array.from(String(header)).map(c => c.codePointAt(0).toString(36)).join("_");
+  }
   return key;
 }
 
@@ -172,9 +113,7 @@ function isCellEmpty_(cellData) {
 
 // Returns true if the character char is alphabetical, false otherwise.
 function isAlnum_(char) {
-  return char >= 'A' && char <= 'Z' ||
-    char >= 'a' && char <= 'z' ||
-    isDigit_(char);
+  return /^[\p{L}\p{N}]$/u.test(char);
 }
 
 // Returns true if the character char is a digit, false otherwise.
