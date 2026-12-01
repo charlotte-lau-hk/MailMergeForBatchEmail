@@ -26,6 +26,9 @@ function onOpen(e) {
       .addItem('📬 Check Mail Quota', 'checkMailQuota_')
       .addToUi();
 
+  // [2026-12-01] Put sheet buttons back in place (or restore them) on every open
+  try { placeButtons_(ss); } catch (err) { Logger.log("Buttons not placed: " + err.message); }
+
   updateDashboard_(ss, {"status": "Initializing..."});
   let dashboard = ss.getSheetByName("Dashboard");
   if (dashboard) dashboard.activate();
@@ -219,7 +222,6 @@ function listRowsToSend_() {
 
 // Prepare to send emails
 function preSendEmails_() {
-  ensureCheckboxTrigger_();
   var ui = SpreadsheetApp.getUi();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!validateSettings_()) {
@@ -289,7 +291,6 @@ function setAttachmentFolderId_(folderId) {
 
 // [2026-12-01] Settings rows, found by the label in column A
 const SETTINGS_LABELS_ = ["Cc", "Bcc", "Folder ID", "Send as", "Reply to", "No reply"];
-const FOLDER_PICK_LABEL_ = "Choose folder";
 
 function settingCell_(sheet, label) {
   if (!sheet) return null;
@@ -311,13 +312,11 @@ function showFolderName_(idCell, folder) {
 
 // to call Folder Picker
 function launchFolderPicker_() {
-  ensureCheckboxTrigger_();
   FP_showFolderPicker(setAttachmentFolderId_);
 }
 
 // Check and show mail quota
 function checkMailQuota_() {
-  ensureCheckboxTrigger_();
   let ss = SpreadsheetApp.getActiveSpreadsheet();
   let emailQuotaRemaining = MailApp.getRemainingDailyQuota();
   updateDashboard_(ss, {"quota": emailQuotaRemaining});
@@ -626,7 +625,6 @@ function initializeSheets_() {
   let currentUser = Session.getActiveUser().getEmail();
   let ui = SpreadsheetApp.getUi();
   let ss = SpreadsheetApp.getActiveSpreadsheet();
-  ensureCheckboxTrigger_();
 
   // To setup dashboard with default content
   const defaults = {
@@ -663,8 +661,7 @@ function initializeSheets_() {
           '**QR code**\n' +
           '{{qrdata1}}\n\n' +
           'Administrator'
-        ],
-        [ "Use Template Editor", false ]
+        ]
       ],
       format: {
         "border": true,
@@ -688,7 +685,6 @@ function initializeSheets_() {
         [ "Cc", "", "comma-separated list of email addresses" ],
         [ "Bcc", "", "comma-separated list of email addresses" ],
         [ "Folder ID", "1TLhS8KsSIBbmR9rTYQ-dCeB-hFTQm9da", "Folder with attachments and image files" ],
-        [ "Choose folder", false, "" ],
         [ "Send as", "", "The name to show as sender" ],
         [ "Reply to", "", "Email address to receive user reply" ],
         [ "No reply", false, "Tick to send from a no-reply address (Google Workspace only)" ]
@@ -737,10 +733,7 @@ function initializeSheets_() {
     } else if (sheetName == "Datasheet") {
       sheet.getRange("A:F").setBackground("#fffdd0");
     } else if (sheetName == "Settings") {
-      settingCell_(sheet, FOLDER_PICK_LABEL_).insertCheckboxes(); // ticking it opens the folder picker
       settingCell_(sheet, "No reply").insertCheckboxes();
-    } else if (sheetName == "Template1") {
-      sheet.getRange("B3").insertCheckboxes(); // ticking it opens the template editor
     }
     range.setVerticalAlignment('top');
     sheet.autoResizeRows(1, data.length);
@@ -774,6 +767,7 @@ function initializeSheets_() {
   let emailQuotaRemaining = MailApp.getRemainingDailyQuota();
   updateDashboard_(ss, {"quota": emailQuotaRemaining});
   protectSheets_(ss, ["Dashboard", "Usage"]);
+  placeButtons_(ss);
   SpreadsheetApp.flush();
 }
 
