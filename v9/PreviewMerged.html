@@ -41,7 +41,7 @@
                 opt.value = idx;
                 return opt;
               }));
-              el("count").textContent = "of " + state.list.length;
+              showCount();
               loadRecord();
             } else {
               showError("No rows to send, so there is nothing to preview.");
@@ -146,6 +146,7 @@
         const rowNum = state.list[state.idx];
         const isCurrent = () => state.list[state.idx] === rowNum; // the user may have moved on
 
+        showCount();
         el("btnFirst").disabled = el("btnPrev").disabled = (state.idx === 0);
         el("btnNext").disabled = el("btnLast").disabled = (state.idx === state.list.length - 1);
         document.querySelectorAll(".local:not(#data_body)").forEach(node => node.replaceChildren());
@@ -172,6 +173,11 @@
                     + "When sending, this row will be skipped and the error written in its Done? cell.</p>");
           el("nav").hidden = false;
         });
+      }
+
+      // [2026-12-01] "Row 3 · #2 of 2": sheet row in the list, then the email's position
+      function showCount() {
+        el("count").textContent = "· #" + (state.idx + 1) + " of " + state.list.length;
       }
 
       function goRecord(delta, pos = state.idx) {

@@ -24,6 +24,15 @@ function FP_getFolderContents(folderId) {
     }
     while (files.hasNext()) {
       var file = files.next();
+      // [2026-12-01] A shortcut to a folder is listed with the folders and opens its target
+      if (file.getMimeType() == MimeType.SHORTCUT) {
+        if (file.getTargetMimeType() == MimeType.FOLDER) {
+          folderList.push([file.getTargetId(), file.getName(), true]);
+        } else {
+          fileList.push(file.getName() + " (shortcut)");
+        }
+        continue;
+      }
       fileList.push(file.getName() + " (" + (file.getSize() / 1024).toFixed(1) + " KB)");
     }
     folderList.sort((a, b) => a[1].localeCompare(b[1]));
